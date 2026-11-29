@@ -257,14 +257,16 @@ class TaskExecutor:
             self.shutdown_requested.wait(1)
 
     def report_metrics(self) -> None:
-        if self.sample_interval > datetime.timedelta(0):
-            while not self.shutdown_requested.is_set():
-                self.report_worker_counts()
-                try:
-                    self.report_queue_depth()
-                except Exception:
-                    logger.exception("Failed to sample queue depth")
-                self.shutdown_requested.wait(self.sample_interval.total_seconds())
+        while (
+            self.sample_interval > datetime.timedelta(0)
+            and not self.shutdown_requested.is_set()
+        ):
+            self.report_worker_counts()
+            try:
+                self.report_queue_depth()
+            except Exception:
+                logger.exception("Failed to sample queue depth")
+            self.shutdown_requested.wait(self.sample_interval.total_seconds())
 
     def report_worker_counts(self) -> None:
         """Record the live worker process and thread counts."""
