@@ -193,11 +193,11 @@ class TaskExecutor:
         )
         threads = [self.pool_maintainer]
         if sentry_metrics is not None:
-            threads.append(
-                threading.Thread(
-                    target=self.report_metrics,
-                    name="threadmill-metrics",
-                    daemon=True,
+            threads.extend(
+                threading.Thread(target=target, name=name, daemon=True)
+                for target, name in (
+                    (self.report_worker_metrics, "threadmill-worker-metrics"),
+                    (self.report_queue_metrics, "threadmill-queue-metrics"),
                 )
             )
         if self.backend.broker_class:
@@ -256,22 +256,37 @@ class TaskExecutor:
                 return
             self.shutdown_requested.wait(1)
 
-    def report_metrics(self) -> None:
-        sample_queue_depth = True
+    def report_worker_metrics(self) -> None:
+        """
+        Emit live process and thread counts every sample interval until shutdown.
+
+        Counts cover live processes and their configured threads.
+        """
         while (
             self.sample_interval > datetime.timedelta(0)
             and not self.shutdown_requested.is_set()
         ):
             self.report_worker_counts()
-            if sample_queue_depth:
-                try:
-                    self.report_queue_depth()
-                except NotImplementedError:
-                    logger.warning(
-                        "Backend does not support queue stats."
-                        " Disabling queue depth sampling."
-                    )
-                    sample_queue_depth = False
+            self.shutdown_requested.wait(self.sample_interval.total_seconds())
+
+    def report_queue_metrics(self) -> None:
+        """
+        Emit ready, running, and deferred counts once per interval until shutdown.
+
+        Sampling stops when the backend cannot provide stats.
+        """
+        while (
+            self.sample_interval > datetime.timedelta(0)
+            and not self.shutdown_requested.is_set()
+        ):
+            try:
+                self.report_queue_depth()
+            except NotImplementedError:
+                logger.warning(
+                    "Backend does not support queue stats."
+                    " Disabling queue depth sampling."
+                )
+                return
             self.shutdown_requested.wait(self.sample_interval.total_seconds())
 
     def report_worker_counts(self) -> None:
@@ -285,6 +300,11 @@ class TaskExecutor:
             )
 
     def report_queue_depth(self) -> None:
+        """
+        Emit one sample of ready, running, and deferred task counts.
+
+        Backends without telemetry support raise NotImplementedError.
+        """
         telemetry = asyncio.run(self.backend.queue_stats())
         for queue_name, stats in telemetry.queues.items():
             for status, depth in (
