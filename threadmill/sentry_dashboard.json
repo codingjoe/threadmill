@@ -102,7 +102,7 @@
       "displayType": "area",
       "widgetType": "tracemetrics",
       "interval": "1h",
-      "limit": 20,
+      "limit": 10,
       "layout": { "x": 0, "y": 4, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
@@ -136,7 +136,7 @@
       "displayType": "line",
       "widgetType": "tracemetrics",
       "interval": "1h",
-      "limit": 20,
+      "limit": 10,
       "layout": { "x": 3, "y": 4, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
@@ -158,7 +158,7 @@
       "displayType": "line",
       "widgetType": "tracemetrics",
       "interval": "1h",
-      "limit": 20,
+      "limit": 10,
       "layout": { "x": 0, "y": 6, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
@@ -180,7 +180,7 @@
       "displayType": "bar",
       "widgetType": "tracemetrics",
       "interval": "1h",
-      "limit": 20,
+      "limit": 10,
       "layout": { "x": 3, "y": 6, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
