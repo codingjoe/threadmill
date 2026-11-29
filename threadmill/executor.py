@@ -260,7 +260,10 @@ class TaskExecutor:
         if self.sample_interval > datetime.timedelta(0):
             while not self.shutdown_requested.is_set():
                 self.report_worker_counts()
-                self.report_queue_depth()
+                try:
+                    self.report_queue_depth()
+                except Exception:
+                    logger.exception("Failed to sample queue depth")
                 self.shutdown_requested.wait(self.sample_interval.total_seconds())
 
     def report_worker_counts(self) -> None:
