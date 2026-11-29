@@ -142,16 +142,16 @@ is installed. Install the extra:
 uv add "threadmill[sentry]"
 ```
 
-| Metric                             | Type         | Attributes                                        | Meaning                                                                                                  |
-| ---------------------------------- | ------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `threadmill.queue.depth`           | gauge        | `queue`, `status` (ready, running, deferred)      | Tasks in a queue with status ready, running, or deferred                                                 |
-| `threadmill.queue.ingress`         | counter      | `queue`                                           | Tasks that enter a queue                                                                                 |
-| `threadmill.queue.egress`          | counter      | `queue`                                           | Tasks that finish an attempt                                                                             |
-| `threadmill.worker.process.count`  | gauge        | none                                              | Live worker processes. Group by `server.address` to split pods.                                          |
-| `threadmill.worker.thread.count`   | gauge        | none                                              | Configured worker threads across live processes. Group by `server.address` to split pods.                |
-| `threadmill.worker.restart`        | counter      | none                                              | Worker process restarts                                                                                  |
-| `threadmill.worker.node.heartbeat` | counter      | none                                              | Node heartbeat. The value is the sample interval in minutes. `per_minute` gives the pod count over time. |
-| `threadmill.task.duration`         | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds                                                             |
+| Metric                             | Type         | Attributes                                        | Meaning                                                                                                   |
+| ---------------------------------- | ------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `threadmill.queue.depth`           | gauge        | `queue`, `status` (ready, running, deferred)      | Tasks in a queue with status ready, running, or deferred                                                  |
+| `threadmill.queue.ingress`         | counter      | `queue`                                           | Tasks that enter a queue                                                                                  |
+| `threadmill.queue.egress`          | counter      | `queue`                                           | Tasks that finish an attempt                                                                              |
+| `threadmill.worker.process.count`  | gauge        | none                                              | Live worker processes. Group by `server.address` to split nodes.                                          |
+| `threadmill.worker.thread.count`   | gauge        | none                                              | Configured worker threads across live processes. Group by `server.address` to split nodes.                |
+| `threadmill.worker.restart`        | counter      | none                                              | Worker process restarts                                                                                   |
+| `threadmill.worker.node.heartbeat` | counter      | none                                              | Node heartbeat. The value is the sample interval in minutes. `per_minute` gives the node count over time. |
+| `threadmill.task.duration`         | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds                                                              |
 
 The inspector can create a dashboard from the bundled template.
 Press `s` or use the command palette.

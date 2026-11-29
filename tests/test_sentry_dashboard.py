@@ -14,7 +14,7 @@ def test_load_template__contains_worker_widgets() -> None:
     titles = {widget["title"] for widget in sentry_dashboard.load_template()["widgets"]}
 
     assert {
-        "Worker Pods",
+        "Worker Nodes",
         "Worker Processes",
         "Worker Threads",
         "Worker Restarts",
@@ -68,11 +68,11 @@ def test_load_template__worker_counts_report_the_peak(title: str, metric: str) -
 
 
 def test_load_template__worker_pods_report_the_pod_count() -> None:
-    """The Worker Pods widget includes an ungrouped heartbeat total."""
+    """The Worker Nodes widget includes an ungrouped heartbeat total."""
     widget = next(
         widget
         for widget in sentry_dashboard.load_template()["widgets"]
-        if widget["title"] == "Worker Pods"
+        if widget["title"] == "Worker Nodes"
     )
 
     ungrouped = [query for query in widget["queries"] if query["columns"] == []]
