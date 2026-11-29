@@ -15,9 +15,7 @@ def test_load_template__contains_worker_widgets() -> None:
 
     assert {
         "Worker Nodes",
-        "Worker Processes",
         "Worker Threads",
-        "Worker Restarts",
     } <= titles
 
 
@@ -41,33 +39,24 @@ def test_load_template__names_every_emitted_metric() -> None:
         "threadmill.queue.ingress",
         "threadmill.task.duration",
         "threadmill.worker.node.heartbeat",
-        "threadmill.worker.process.count",
-        "threadmill.worker.restart",
         "threadmill.worker.thread.count",
     }
 
 
-@pytest.mark.parametrize(
-    ("title", "metric"),
-    [
-        ("Worker Processes", "threadmill.worker.process.count"),
-        ("Worker Threads", "threadmill.worker.thread.count"),
-    ],
-)
-def test_load_template__worker_counts_report_the_peak(title: str, metric: str) -> None:
-    """Worker count widgets aggregate with max so peaks survive the window."""
+def test_load_template__worker_threads_report_the_peak() -> None:
+    """Worker thread widget aggregates with max so peaks survive the window."""
     widget = next(
         widget
         for widget in sentry_dashboard.load_template()["widgets"]
-        if widget["title"] == title
+        if widget["title"] == "Worker Threads"
     )
 
-    aggregate = f"max(value,{metric},gauge,none)"
+    aggregate = "max(value,threadmill.worker.thread.count,gauge,none)"
     assert [query["aggregates"] for query in widget["queries"]] == [[aggregate]]
     assert widget["queries"][0]["orderby"] == f"-{aggregate}"
 
 
-def test_load_template__worker_pods_report_the_pod_count() -> None:
+def test_load_template__worker_nodes_report_the_node_count() -> None:
     """The Worker Nodes widget includes an ungrouped heartbeat total."""
     widget = next(
         widget

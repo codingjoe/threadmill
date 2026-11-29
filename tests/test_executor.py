@@ -817,55 +817,6 @@ class TestTaskExecutor:
         assert executor.worker_processes[0].is_alive()
         executor.worker_processes[0].shutdown()
 
-    def test_maintain_worker_pool__counts_restarts(self, monkeypatch):
-        """Count every worker process the pool maintainer restarts."""
-        executor = TaskExecutor(
-            backend=default_task_backend, workers=1, threads=1, queues=("default",)
-        )
-        worker = executor.create_worker_process()
-        executor.worker_processes = [worker]
-        worker.shutdown()
-        sentry_metrics = StubSentryMetrics()
-        monkeypatch.setattr(executor_module, "sentry_metrics", sentry_metrics)
-
-        maintain_thread = threading.Thread(
-            target=executor.maintain_worker_pool, daemon=True
-        )
-        maintain_thread.start()
-        deadline = time.monotonic() + 5
-        while executor.worker_processes[0] is worker and time.monotonic() < deadline:
-            time.sleep(0.01)
-        executor.shutdown_requested.set()
-        maintain_thread.join(timeout=2)
-
-        assert not maintain_thread.is_alive()
-        assert sentry_metrics.counts == [("threadmill.worker.restart", 1, None)]
-        executor.worker_processes[0].shutdown()
-
-    def test_maintain_worker_pool__restarts_without_sentry_metrics(self, monkeypatch):
-        """Restart workers without counting when Sentry metrics are disabled."""
-        executor = TaskExecutor(
-            backend=default_task_backend, workers=1, threads=1, queues=("default",)
-        )
-        worker = executor.create_worker_process()
-        executor.worker_processes = [worker]
-        worker.shutdown()
-        monkeypatch.setattr(executor_module, "sentry_metrics", None)
-
-        maintain_thread = threading.Thread(
-            target=executor.maintain_worker_pool, daemon=True
-        )
-        maintain_thread.start()
-        deadline = time.monotonic() + 5
-        while executor.worker_processes[0] is worker and time.monotonic() < deadline:
-            time.sleep(0.01)
-        executor.shutdown_requested.set()
-        maintain_thread.join(timeout=2)
-
-        assert not maintain_thread.is_alive()
-        assert executor.worker_processes[0] is not worker
-        executor.worker_processes[0].shutdown()
-
     def test_report_queue_depth__reports_counts(self, monkeypatch):
         """Emit per-queue counts."""
         backend = StubQueueStatsBackend(
@@ -921,7 +872,7 @@ class TestTaskExecutor:
         assert sentry_metrics.gauges == []
 
     def test_report_worker_metrics__samples_until_shutdown(self, monkeypatch):
-        """Report worker counts and one node heartbeat per interval until shutdown."""
+        """Report worker threads and one node heartbeat per interval until shutdown."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
             workers=2,
@@ -941,7 +892,6 @@ class TestTaskExecutor:
         executor.report_worker_metrics()
 
         assert sentry_metrics.gauges == [
-            ("threadmill.worker.process.count", 1, None),
             ("threadmill.worker.thread.count", 3, None),
         ]
         assert sentry_metrics.counts == [
@@ -952,7 +902,7 @@ class TestTaskExecutor:
     def test_report_worker_metrics__skips_heartbeat_without_sentry_metrics(
         self, monkeypatch
     ):
-        """Sample worker counts without a heartbeat when Sentry metrics are disabled."""
+        """Sample worker threads without a heartbeat when Sentry metrics are disabled."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
             queues=("default",),
@@ -1027,8 +977,8 @@ class TestTaskExecutor:
         assert shutdown_requested.timeouts == []
         assert sentry_metrics.gauges == []
 
-    def test_report_worker_counts__reports_live_processes(self, monkeypatch):
-        """Report only live worker processes and their threads."""
+    def test_report_worker_threads__reports_live_threads(self, monkeypatch):
+        """Report only live worker threads."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
             workers=3,
@@ -1043,15 +993,14 @@ class TestTaskExecutor:
             StubWorker(alive=True),
         ]
 
-        executor.report_worker_counts()
+        executor.report_worker_threads()
 
         assert sentry_metrics.gauges == [
-            ("threadmill.worker.process.count", 2, None),
             ("threadmill.worker.thread.count", 4, None),
         ]
 
-    def test_shutdown__reports_zero_worker_counts(self, monkeypatch):
-        """Report zero workers when the pool shuts down."""
+    def test_shutdown__reports_zero_worker_threads(self, monkeypatch):
+        """Report zero worker threads when the pool shuts down."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
             queues=("default",),
@@ -1063,12 +1012,11 @@ class TestTaskExecutor:
         executor.shutdown()
 
         assert sentry_metrics.gauges == [
-            ("threadmill.worker.process.count", 0, None),
             ("threadmill.worker.thread.count", 0, None),
         ]
 
-    def test_shutdown__skips_worker_counts_without_sampling(self, monkeypatch):
-        """Skip the final worker count when sampling is disabled."""
+    def test_shutdown__skips_worker_threads_without_sampling(self, monkeypatch):
+        """Skip the final worker thread count when sampling is disabled."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
             queues=("default",),

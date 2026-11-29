@@ -139,35 +139,14 @@
       ]
     },
 
-    {
-      "title": "Worker Processes",
-      "displayType": "line",
-      "widgetType": "tracemetrics",
-      "interval": "1h",
-      "limit": 10,
-      "layout": { "x": 3, "y": 4, "w": 3, "h": 2, "minH": 1 },
-      "queries": [
-        {
-          "conditions": "",
-          "fields": [
-            "server.address",
-            "max(value,threadmill.worker.process.count,gauge,none)"
-          ],
-          "aggregates": [
-            "max(value,threadmill.worker.process.count,gauge,none)"
-          ],
-          "columns": ["server.address"],
-          "orderby": "-max(value,threadmill.worker.process.count,gauge,none)"
-        }
-      ]
-    },
+
     {
       "title": "Worker Threads",
       "displayType": "line",
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 10,
-      "layout": { "x": 0, "y": 6, "w": 3, "h": 2, "minH": 1 },
+      "layout": { "x": 3, "y": 4, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
           "conditions": "",
@@ -180,28 +159,6 @@
           ],
           "columns": ["server.address"],
           "orderby": "-max(value,threadmill.worker.thread.count,gauge,none)"
-        }
-      ]
-    },
-    {
-      "title": "Worker Restarts",
-      "displayType": "bar",
-      "widgetType": "tracemetrics",
-      "interval": "1h",
-      "limit": 10,
-      "layout": { "x": 3, "y": 6, "w": 3, "h": 2, "minH": 1 },
-      "queries": [
-        {
-          "conditions": "",
-          "fields": [
-            "server.address",
-            "sum(value,threadmill.worker.restart,counter,none)"
-          ],
-          "aggregates": [
-            "sum(value,threadmill.worker.restart,counter,none)"
-          ],
-          "columns": ["server.address"],
-          "orderby": "-sum(value,threadmill.worker.restart,counter,none)"
         }
       ]
     }

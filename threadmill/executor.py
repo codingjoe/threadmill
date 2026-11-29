@@ -228,7 +228,7 @@ class TaskExecutor:
             self.pool_maintainer is not None
             and self.sample_interval > datetime.timedelta(0)
         ):
-            self.report_worker_counts()
+            self.report_worker_threads()
 
     def maintain_worker_pool(self) -> None:
         """Restart worker processes that have exited, until shutdown is requested."""
@@ -248,9 +248,6 @@ class TaskExecutor:
                     logger.warning(
                         "Unable to start worker-%d. Retrying ...", index, exc_info=error
                     )
-                else:
-                    if sentry_metrics is not None:
-                        sentry_metrics.count("threadmill.worker.restart", 1)
             if all_dead and self.exit_empty:
                 self.shutdown()
                 return
@@ -260,13 +257,13 @@ class TaskExecutor:
         """
         Sample the pool and send one node heartbeat once per interval.
 
-        Processes come from the live pool; threads use the configured count.
+        Threads use the configured count across the live pool.
         """
         while (
             self.sample_interval > datetime.timedelta(0)
             and not self.shutdown_requested.is_set()
         ):
-            self.report_worker_counts()
+            self.report_worker_threads()
             if sentry_metrics is not None:
                 sentry_metrics.count(
                     "threadmill.worker.node.heartbeat",
@@ -294,11 +291,10 @@ class TaskExecutor:
                 return
             self.shutdown_requested.wait(self.sample_interval.total_seconds())
 
-    def report_worker_counts(self) -> None:
-        """Record the live process total and the configured thread capacity."""
+    def report_worker_threads(self) -> None:
+        """Record the configured thread capacity across live processes."""
         if sentry_metrics is not None:
             process_count = sum(worker.is_alive() for worker in self.worker_processes)
-            sentry_metrics.gauge("threadmill.worker.process.count", process_count)
             sentry_metrics.gauge(
                 "threadmill.worker.thread.count",
                 process_count * self.thread_count,
