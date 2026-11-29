@@ -152,6 +152,10 @@ uv add "threadmill[sentry]"
 | `threadmill.worker.restart`       | counter      | none                                              | Worker process restarts                                  |
 | `threadmill.task.duration`        | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds             |
 
+Every metric includes Sentry's default `server.address` attribute.
+It identifies the host or pod that emitted the sample.
+Group by it to get one row per worker node.
+
 ### Autoscaling
 
 Threadmill exposes queue stats as JSON for KEDA's `metrics-api` scaler.
