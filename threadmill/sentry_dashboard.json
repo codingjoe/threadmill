@@ -15,6 +15,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 5,
+      "thresholds": {
+        "max_values": { "max1": 30, "max2": 600 },
+        "unit": "second"
+      },
       "layout": { "x": 0, "y": 0, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
@@ -59,6 +63,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 5,
+      "thresholds": {
+        "max_values": { "max1": 100, "max2": 1000 },
+        "unit": null
+      },
       "layout": { "x": 0, "y": 2, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
