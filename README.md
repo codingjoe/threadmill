@@ -148,7 +148,7 @@ uv add "threadmill[sentry]"
 | `threadmill.queue.ingress`         | counter      | `queue`                                           | Tasks that enter a queue                                                                                 |
 | `threadmill.queue.egress`          | counter      | `queue`                                           | Tasks that finish an attempt                                                                             |
 | `threadmill.worker.process.count`  | gauge        | none                                              | Live worker processes. Group by `server.address` to split pods.                                          |
-| `threadmill.worker.thread.count`   | gauge        | none                                              | Live worker threads. Group by `server.address` to split pods.                                            |
+| `threadmill.worker.thread.count`   | gauge        | none                                              | Configured worker threads across live processes. Group by `server.address` to split pods.                |
 | `threadmill.worker.restart`        | counter      | none                                              | Worker process restarts                                                                                  |
 | `threadmill.worker.node.heartbeat` | counter      | none                                              | Node heartbeat. The value is the sample interval in minutes. `per_minute` gives the pod count over time. |
 | `threadmill.task.duration`         | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds                                                             |

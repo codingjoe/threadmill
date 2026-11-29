@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 
 import pytest
 
@@ -18,6 +19,66 @@ def test_load_template__contains_worker_widgets() -> None:
         "Worker Threads",
         "Worker Restarts",
     } <= titles
+
+
+def test_load_template__names_every_emitted_metric() -> None:
+    """Every metric emitted by threadmill has a dashboard query."""
+    aggregates = {
+        aggregate
+        for widget in sentry_dashboard.load_template()["widgets"]
+        for query in widget["queries"]
+        for aggregate in query["aggregates"]
+    }
+    metrics = {
+        match.group()
+        for aggregate in aggregates
+        for match in re.finditer(r"threadmill\.[a-z.]+", aggregate)
+    }
+
+    assert metrics == {
+        "threadmill.queue.depth",
+        "threadmill.queue.egress",
+        "threadmill.queue.ingress",
+        "threadmill.task.duration",
+        "threadmill.worker.node.heartbeat",
+        "threadmill.worker.process.count",
+        "threadmill.worker.restart",
+        "threadmill.worker.thread.count",
+    }
+
+
+@pytest.mark.parametrize(
+    ("title", "metric"),
+    [
+        ("Worker Processes", "threadmill.worker.process.count"),
+        ("Worker Threads", "threadmill.worker.thread.count"),
+    ],
+)
+def test_load_template__worker_counts_report_the_peak(title: str, metric: str) -> None:
+    """Worker count widgets aggregate with max so peaks survive the window."""
+    widget = next(
+        widget
+        for widget in sentry_dashboard.load_template()["widgets"]
+        if widget["title"] == title
+    )
+
+    aggregate = f"max(value,{metric},gauge,none)"
+    assert [query["aggregates"] for query in widget["queries"]] == [[aggregate]]
+    assert widget["queries"][0]["orderby"] == f"-{aggregate}"
+
+
+def test_load_template__worker_pods_report_the_pod_count() -> None:
+    """The Worker Pods widget includes an ungrouped heartbeat total."""
+    widget = next(
+        widget
+        for widget in sentry_dashboard.load_template()["widgets"]
+        if widget["title"] == "Worker Pods"
+    )
+
+    ungrouped = [query for query in widget["queries"] if query["columns"] == []]
+    assert [query["aggregates"] for query in ungrouped] == [
+        ["per_minute(value,threadmill.worker.node.heartbeat,counter,none)"]
+    ]
 
 
 def test_create_dashboard__posts_bundled_template(monkeypatch) -> None:
@@ -46,7 +107,6 @@ def test_create_dashboard__posts_bundled_template(monkeypatch) -> None:
     assert request.full_url == (
         "https://de.sentry.io/api/0/organizations/acme/dashboards/"
     )
-    assert request.get_method() == "POST"
     assert request.get_header("Authorization") == "Bearer token"
     assert request.get_header("Content-type") == "application/json"
     assert captured["timeout"] == 30

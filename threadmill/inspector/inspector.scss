@@ -3,7 +3,8 @@ Screen {
 }
 
 ConfirmScreen,
-PurgeScreen {
+PurgeScreen,
+SentryDashboardScreen {
     align: center middle;
 }
 
@@ -138,6 +139,11 @@ TaskDetail {
     height: auto;
     background: $surface;
     padding: 1 2;
+}
+
+SentryDashboardScreen #dialog {
+    height: 100%;
+    max-height: 22;
 }
 
 #dialog.warning {

@@ -116,6 +116,17 @@
           ],
           "columns": ["server.address"],
           "orderby": "-per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+        },
+        {
+          "conditions": null,
+          "fields": [
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "columns": [],
+          "orderby": "-per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
         }
       ]
     },
@@ -132,13 +143,13 @@
           "conditions": null,
           "fields": [
             "server.address",
-            "avg(value,threadmill.worker.process.count,gauge,none)"
+            "max(value,threadmill.worker.process.count,gauge,none)"
           ],
           "aggregates": [
-            "avg(value,threadmill.worker.process.count,gauge,none)"
+            "max(value,threadmill.worker.process.count,gauge,none)"
           ],
           "columns": ["server.address"],
-          "orderby": "-avg(value,threadmill.worker.process.count,gauge,none)"
+          "orderby": "-max(value,threadmill.worker.process.count,gauge,none)"
         }
       ]
     },
@@ -154,13 +165,13 @@
           "conditions": null,
           "fields": [
             "server.address",
-            "avg(value,threadmill.worker.thread.count,gauge,none)"
+            "max(value,threadmill.worker.thread.count,gauge,none)"
           ],
           "aggregates": [
-            "avg(value,threadmill.worker.thread.count,gauge,none)"
+            "max(value,threadmill.worker.thread.count,gauge,none)"
           ],
           "columns": ["server.address"],
-          "orderby": "-avg(value,threadmill.worker.thread.count,gauge,none)"
+          "orderby": "-max(value,threadmill.worker.thread.count,gauge,none)"
         }
       ]
     },

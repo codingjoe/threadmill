@@ -258,9 +258,9 @@ class TaskExecutor:
 
     def report_worker_metrics(self) -> None:
         """
-        Emit worker counts and one node heartbeat per sample interval.
+        Sample the pool and send one node heartbeat once per interval.
 
-        Counts cover live processes and their configured threads.
+        Processes come from the live pool; threads use the configured count.
         """
         while (
             self.sample_interval > datetime.timedelta(0)
@@ -295,7 +295,7 @@ class TaskExecutor:
             self.shutdown_requested.wait(self.sample_interval.total_seconds())
 
     def report_worker_counts(self) -> None:
-        """Record the live worker process and thread counts."""
+        """Record the live process total and the configured thread capacity."""
         if sentry_metrics is not None:
             process_count = sum(worker.is_alive() for worker in self.worker_processes)
             sentry_metrics.gauge("threadmill.worker.process.count", process_count)

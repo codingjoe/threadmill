@@ -1,6 +1,7 @@
 import collections.abc
 import dataclasses
 import datetime
+import logging
 
 import pytest
 
@@ -15,7 +16,7 @@ from django.tasks import (
 )
 from django.tasks.base import TaskError
 from django.utils import timezone
-from textual.widgets import DataTable, ListView, Select
+from textual.widgets import DataTable, Input, ListView, Select
 from textual.widgets._data_table import RowKey
 
 from tests.testapp.tasks import echo
@@ -27,6 +28,7 @@ from threadmill.backends.base import (
     ThreadmillTaskBackend,
 )
 from threadmill.backends.redis import RedisTaskBackend
+from threadmill.inspector import app as inspector_app_module
 from threadmill.inspector.app import (
     InspectorApp,
     QueueList,
@@ -34,7 +36,11 @@ from threadmill.inspector.app import (
     TaskList,
     si_prefix,
 )
-from threadmill.inspector.screens import ConfirmScreen, PurgeScreen
+from threadmill.inspector.screens import (
+    ConfirmScreen,
+    PurgeScreen,
+    SentryDashboardScreen,
+)
 
 
 class FailingBackend(ThreadmillTaskBackend):
@@ -979,6 +985,125 @@ class TestPurgeAction:
             assert len(ready) == 1
 
 
+class TestSentryDashboardAction:
+    """Tests for InspectorApp.action_upload_sentry_dashboard and its worker."""
+
+    async def test_check_action__upload_hidden_without_sentry(self, monkeypatch):
+        """check_action hides the dashboard upload when Sentry is absent."""
+        monkeypatch.setattr(inspector_app_module, "sentry_metrics", None)
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.check_action("upload_sentry_dashboard", ()) is False
+            assert app.check_action("quit", ()) is True
+
+    async def test_check_action__upload_visible_with_sentry(self, monkeypatch):
+        """check_action shows the dashboard upload when Sentry is present."""
+        monkeypatch.setattr(inspector_app_module, "sentry_metrics", object())
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            assert app.check_action("upload_sentry_dashboard", ()) is True
+
+    async def test_action_upload_sentry_dashboard__pushes_screen(self):
+        """Pressing s opens the Sentry dashboard form."""
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await pilot.press("s")
+            await pilot.pause()
+            assert isinstance(app.screen, SentryDashboardScreen)
+
+    async def test_do_upload_sentry_dashboard__cancel_skips_upload(self, monkeypatch):
+        """Cancelling the form uploads nothing."""
+        calls = []
+
+        def create_dashboard(**kwargs):
+            calls.append(kwargs)
+            return "unused"
+
+        monkeypatch.setattr(inspector_app_module, "create_dashboard", create_dashboard)
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app._do_upload_sentry_dashboard(None)
+            await pilot.pause()
+        assert calls == []
+
+    async def test_do_upload_sentry_dashboard__creates_dashboard(self, monkeypatch):
+        """Parsed form values are sent to the dashboard API."""
+        calls = []
+
+        def create_dashboard(**kwargs):
+            calls.append(kwargs)
+            return "https://sentry.io/dashboard/1/"
+
+        monkeypatch.setattr(inspector_app_module, "create_dashboard", create_dashboard)
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            app._do_upload_sentry_dashboard(
+                {
+                    "auth_token": "token",
+                    "organization": "acme",
+                    "project": "1, 2",
+                    "environment": "production",
+                    "api_url": "https://de.sentry.io",
+                }
+            )
+            worker = next(
+                worker for worker in app.workers if worker.group == "sentry-dashboard"
+            )
+            await worker.wait()
+            await pilot.pause()
+        assert calls == [
+            {
+                "organization": "acme",
+                "project_ids": [1, 2],
+                "environment": ["production"],
+                "auth_token": "token",
+                "api_url": "https://de.sentry.io",
+            }
+        ]
+
+    async def test_do_upload_sentry_dashboard__notifies_on_failure(
+        self, monkeypatch, caplog
+    ):
+        """A failed upload logs and notifies without crashing the app."""
+
+        def create_dashboard(**kwargs):
+            message = "upload failed"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(inspector_app_module, "create_dashboard", create_dashboard)
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            with caplog.at_level(
+                logging.ERROR, logger=inspector_app_module.logger.name
+            ):
+                app._do_upload_sentry_dashboard(
+                    {
+                        "auth_token": "token",
+                        "organization": "acme",
+                        "project": "1",
+                        "environment": "",
+                        "api_url": "https://sentry.io",
+                    }
+                )
+                worker = next(
+                    worker
+                    for worker in app.workers
+                    if worker.group == "sentry-dashboard"
+                )
+                await worker.wait()
+                await pilot.pause()
+        assert "Failed to create Sentry dashboard" in caplog.text
+        assert [notification.message for notification in app._notifications] == [
+            "Sentry dashboard upload failed."
+        ]
+
+
 class TestConfirmScreen:
     """Tests for the ConfirmScreen modal dialog."""
 
@@ -1047,3 +1172,124 @@ class TestPurgeScreen:
             await pilot.press("escape")
             await pilot.pause()
             assert result == [False]
+
+
+class TestSentryDashboardScreen:
+    """Tests for the SentryDashboardScreen modal dialog."""
+
+    async def test_sentry_dashboard_screen__defaults_from_environment(
+        self, monkeypatch
+    ):
+        """The form pre-fills every field from the Sentry environment."""
+        monkeypatch.setenv("SENTRY_AUTH_TOKEN", "token")
+        monkeypatch.setenv("SENTRY_ORG", "acme")
+        monkeypatch.setenv("SENTRY_PROJECT", "1")
+        monkeypatch.setenv("SENTRY_ENVIRONMENT", "production")
+        monkeypatch.setenv("SENTRY_API_URL", "https://de.sentry.io")
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            result = []
+            app.push_screen(SentryDashboardScreen(), result.append)
+            await pilot.pause()
+            screen = app.screen
+            assert screen.query_one("#auth-token", Input).value == "token"
+            assert screen.query_one("#organization", Input).value == "acme"
+            assert screen.query_one("#project", Input).value == "1"
+            assert screen.query_one("#environment", Input).value == "production"
+            assert screen.query_one("#api-url", Input).value == "https://de.sentry.io"
+            await pilot.press("escape")
+            await pilot.pause()
+        assert result == [None]
+
+    async def test_sentry_dashboard_screen__create_button_submits(self, monkeypatch):
+        """Clicking Create dismisses the form with the entered values."""
+        for variable in (
+            "SENTRY_AUTH_TOKEN",
+            "SENTRY_ORG",
+            "SENTRY_PROJECT",
+            "SENTRY_ENVIRONMENT",
+            "SENTRY_API_URL",
+        ):
+            monkeypatch.delenv(variable, raising=False)
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            result = []
+            app.push_screen(SentryDashboardScreen(), result.append)
+            await pilot.pause()
+            await pilot.click("#create")
+            await pilot.pause()
+        assert result == [
+            {
+                "auth_token": "",
+                "organization": "",
+                "project": "",
+                "environment": "",
+                "api_url": "https://sentry.io",
+            }
+        ]
+
+    async def test_sentry_dashboard_screen__fits_80x24(self, monkeypatch):
+        """The form fits 80x24 with Create reachable and clickable."""
+        for variable in (
+            "SENTRY_AUTH_TOKEN",
+            "SENTRY_ORG",
+            "SENTRY_PROJECT",
+            "SENTRY_ENVIRONMENT",
+            "SENTRY_API_URL",
+        ):
+            monkeypatch.delenv(variable, raising=False)
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.pause()
+            result = []
+            app.push_screen(SentryDashboardScreen(), result.append)
+            await pilot.pause()
+            dialog = app.screen.query_one("#dialog")
+            create = app.screen.query_one("#create")
+            assert dialog.region.height <= 22
+            assert create.region.bottom <= app.size.height
+            await pilot.click("#create")
+            await pilot.pause()
+        assert result == [
+            {
+                "auth_token": "",
+                "organization": "",
+                "project": "",
+                "environment": "",
+                "api_url": "https://sentry.io",
+            }
+        ]
+
+    async def test_sentry_dashboard_screen__enter_submits(self, monkeypatch):
+        """Pressing Enter in a field dismisses the form with the entered values."""
+        for variable in (
+            "SENTRY_AUTH_TOKEN",
+            "SENTRY_ORG",
+            "SENTRY_PROJECT",
+            "SENTRY_ENVIRONMENT",
+            "SENTRY_API_URL",
+        ):
+            monkeypatch.delenv(variable, raising=False)
+        app = InspectorApp(backend=default_task_backend)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            result = []
+            app.push_screen(SentryDashboardScreen(), result.append)
+            await pilot.pause()
+            organization = app.screen.query_one("#organization", Input)
+            organization.value = "acme"
+            organization.focus()
+            await pilot.pause()
+            await pilot.press("enter")
+            await pilot.pause()
+        assert result == [
+            {
+                "auth_token": "",
+                "organization": "acme",
+                "project": "",
+                "environment": "",
+                "api_url": "https://sentry.io",
+            }
+        ]

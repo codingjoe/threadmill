@@ -6,7 +6,7 @@ import urllib.request
 
 
 def load_template() -> dict:
-    """Return the bundled dashboard template."""
+    """Read the dashboard definition shipped inside the installed package."""
     return json.loads(
         importlib.resources.files(__package__)
         .joinpath("sentry_dashboard.json")
@@ -22,7 +22,11 @@ def create_dashboard(
     auth_token: str,
     api_url: str = "https://sentry.io",
 ) -> str:
-    """Create the dashboard and return its URL."""
+    """
+    Upload the bundled widget layout to Sentry and return the new URL.
+
+    The API URL must use http or https; any other scheme raises ValueError.
+    """
     template = load_template()
     template["projects"] = project_ids
     template["environment"] = environment

@@ -949,6 +949,23 @@ class TestTaskExecutor:
         ]
         assert shutdown_requested.timeouts == [7.0]
 
+    def test_report_worker_metrics__skips_heartbeat_without_sentry_metrics(
+        self, monkeypatch
+    ):
+        """Sample worker counts without a heartbeat when Sentry metrics are disabled."""
+        executor = TaskExecutor(
+            backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
+            queues=("default",),
+            sample_interval=datetime.timedelta(seconds=7),
+        )
+        monkeypatch.setattr(executor_module, "sentry_metrics", None)
+        shutdown_requested = StubShutdownEvent()
+        executor.shutdown_requested = shutdown_requested
+
+        executor.report_worker_metrics()
+
+        assert shutdown_requested.timeouts == [7.0]
+
     def test_report_queue_metrics__samples_until_shutdown(self, monkeypatch):
         """Report queue depths once per interval until shutdown."""
         backend = StubQueueStatsBackend(

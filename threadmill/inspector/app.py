@@ -554,7 +554,7 @@ class InspectorApp(App):
         self.exit()
 
     def action_upload_sentry_dashboard(self) -> None:
-        """Collect Sentry API settings and create the dashboard."""
+        """Open the form for the Sentry dashboard upload."""
         self.push_screen(SentryDashboardScreen(), self._do_upload_sentry_dashboard)
 
     def _do_upload_sentry_dashboard(self, values: dict[str, str] | None) -> None:
@@ -563,7 +563,6 @@ class InspectorApp(App):
 
     @work(exclusive=True, group="sentry-dashboard")
     async def _create_sentry_dashboard(self, values: dict[str, str]) -> None:
-        """Upload the dashboard without blocking the UI."""
         try:
             url = await asyncio.to_thread(
                 create_dashboard,
