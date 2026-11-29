@@ -39,6 +39,7 @@ from ..backends.base import (
     TelemetryDirection,
     ThreadmillTaskBackend,
 )
+from ..executor import sentry_metrics
 from ..sentry_dashboard import create_dashboard
 from .screens import ConfirmScreen, PurgeScreen, SentryDashboardScreen
 from .telemetry import TelemetryBuffer
@@ -468,6 +469,12 @@ class InspectorApp(App):
         Binding("s", "upload_sentry_dashboard", "Sentry"),
         Binding("q", "quit", "Quit"),
     ]
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Show the dashboard upload only when Sentry is installed."""
+        if action == "upload_sentry_dashboard":
+            return sentry_metrics is not None
+        return True
 
     backend: reactive[ThreadmillTaskBackend] = reactive(None)
     telemetry: reactive[BackendTelemetry] = reactive(None, always_update=True)
