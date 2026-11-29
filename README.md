@@ -152,20 +152,6 @@ uv add "threadmill[sentry]"
 | `threadmill.worker.restart`       | counter      | none                                              | Worker process restarts                                  |
 | `threadmill.task.duration`        | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds             |
 
-Worker gauges are point samples. A Sentry widget either draws a time series
-or aggregates over the selected range. Choose the view that answers the
-question you ask:
-
-- Current pool size: read the newest point of the
-  `threadmill.worker.process.count` series.
-- Peak pool size: use `max` of `threadmill.worker.process.count` over the
-  range.
-- Worker churn: use `sum` of `threadmill.worker.restart` over the range.
-
-Gauges sample every `--sample-interval` seconds (30 by default), so a range
-shorter than the interval holds one point. Set the interval to 0 to disable
-sampling.
-
 ### Autoscaling
 
 Threadmill exposes queue stats as JSON for KEDA's `metrics-api` scaler.
