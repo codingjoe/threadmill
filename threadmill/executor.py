@@ -258,7 +258,7 @@ class TaskExecutor:
 
     def report_worker_metrics(self) -> None:
         """
-        Emit live process and thread counts every sample interval until shutdown.
+        Emit worker counts and one node heartbeat per sample interval.
 
         Counts cover live processes and their configured threads.
         """
@@ -267,6 +267,11 @@ class TaskExecutor:
             and not self.shutdown_requested.is_set()
         ):
             self.report_worker_counts()
+            if sentry_metrics is not None:
+                sentry_metrics.count(
+                    "threadmill.worker.node.heartbeat",
+                    self.sample_interval.total_seconds() / 60,
+                )
             self.shutdown_requested.wait(self.sample_interval.total_seconds())
 
     def report_queue_metrics(self) -> None:

@@ -142,21 +142,22 @@ is installed. Install the extra:
 uv add "threadmill[sentry]"
 ```
 
-| Metric                            | Type         | Attributes                                        | Meaning                                                  |
-| --------------------------------- | ------------ | ------------------------------------------------- | -------------------------------------------------------- |
-| `threadmill.queue.depth`          | gauge        | `queue`, `status` (ready, running, deferred)      | Tasks in a queue with status ready, running, or deferred |
-| `threadmill.queue.ingress`        | counter      | `queue`                                           | Tasks that enter a queue                                 |
-| `threadmill.queue.egress`         | counter      | `queue`                                           | Tasks that finish an attempt                             |
-| `threadmill.worker.process.count` | gauge        | none                                              | Live worker processes                                    |
-| `threadmill.worker.thread.count`  | gauge        | none                                              | Live worker threads                                      |
-| `threadmill.worker.restart`       | counter      | none                                              | Worker process restarts                                  |
-| `threadmill.task.duration`        | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds             |
+| Metric                             | Type         | Attributes                                        | Meaning                                                      |
+| ---------------------------------- | ------------ | ------------------------------------------------- | ------------------------------------------------------------ |
+| `threadmill.queue.depth`           | gauge        | `queue`, `status` (ready, running, deferred)      | Tasks in a queue with status ready, running, or deferred     |
+| `threadmill.queue.ingress`         | counter      | `queue`                                           | Tasks that enter a queue                                     |
+| `threadmill.queue.egress`          | counter      | `queue`                                           | Tasks that finish an attempt                                 |
+| `threadmill.worker.process.count`  | gauge        | none                                              | Live worker processes                                        |
+| `threadmill.worker.thread.count`   | gauge        | none                                              | Live worker threads                                          |
+| `threadmill.worker.restart`        | counter      | none                                              | Worker process restarts                                      |
+| `threadmill.worker.node.heartbeat` | counter      | none                                              | Node heartbeat. The value is the sample interval in minutes. |
+| `threadmill.task.duration`         | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds                 |
 
 Every metric includes Sentry's default `server.address` attribute.
 It identifies the pod that emitted the sample.
-A table grouped by `server.address` lists the current worker pods.
-Sentry metrics cannot count unique attribute values, so use your
-autoscaler's replica count if you need the pod count over time.
+Chart `per_minute(threadmill.worker.node.heartbeat)` to get the pod count over time.
+The counter value is the sample interval in minutes, so the rate is one per node.
+Group any metric by `server.address` to get one series per pod.
 
 ### Autoscaling
 

@@ -921,7 +921,7 @@ class TestTaskExecutor:
         assert sentry_metrics.gauges == []
 
     def test_report_worker_metrics__samples_until_shutdown(self, monkeypatch):
-        """Report worker counts once per interval until shutdown."""
+        """Report worker counts and one node heartbeat per interval until shutdown."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
             workers=2,
@@ -943,6 +943,9 @@ class TestTaskExecutor:
         assert sentry_metrics.gauges == [
             ("threadmill.worker.process.count", 1, None),
             ("threadmill.worker.thread.count", 3, None),
+        ]
+        assert sentry_metrics.counts == [
+            ("threadmill.worker.node.heartbeat", 7 / 60, None),
         ]
         assert shutdown_requested.timeouts == [7.0]
 
