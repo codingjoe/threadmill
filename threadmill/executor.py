@@ -257,15 +257,21 @@ class TaskExecutor:
             self.shutdown_requested.wait(1)
 
     def report_metrics(self) -> None:
+        sample_queue_depth = True
         while (
             self.sample_interval > datetime.timedelta(0)
             and not self.shutdown_requested.is_set()
         ):
             self.report_worker_counts()
-            try:
-                self.report_queue_depth()
-            except Exception:
-                logger.exception("Failed to sample queue depth")
+            if sample_queue_depth:
+                try:
+                    self.report_queue_depth()
+                except NotImplementedError:
+                    logger.warning(
+                        "Backend does not support queue stats."
+                        " Disabling queue depth sampling."
+                    )
+                    sample_queue_depth = False
             self.shutdown_requested.wait(self.sample_interval.total_seconds())
 
     def report_worker_counts(self) -> None:
