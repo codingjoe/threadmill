@@ -153,8 +153,10 @@ uv add "threadmill[sentry]"
 | `threadmill.task.duration`        | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds             |
 
 Every metric includes Sentry's default `server.address` attribute.
-It identifies the host or pod that emitted the sample.
-Group by it to get one row per worker node.
+It identifies the pod that emitted the sample.
+A table grouped by `server.address` lists the current worker pods.
+Sentry metrics cannot count unique attribute values, so use your
+autoscaler's replica count if you need the pod count over time.
 
 ### Autoscaling
 
