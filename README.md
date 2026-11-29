@@ -153,18 +153,21 @@ uv add "threadmill[sentry]"
 | `threadmill.worker.node.heartbeat` | counter      | none                                              | Node heartbeat. The value is the sample interval in minutes. `per_minute` gives the pod count over time. |
 | `threadmill.task.duration`         | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds                                                             |
 
-A dashboard template is in [`docs/sentry-dashboard.json`](docs/sentry-dashboard.json).
-Create it with:
+The inspector can create a dashboard from the bundled template.
+Set the Sentry API token and organization, then press `s` or use the command palette:
 
 ```console
-curl -X POST "https://sentry.io/api/0/organizations/<org>/dashboards/" \
-  -H "Authorization: Bearer $SENTRY_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data @docs/sentry-dashboard.json
+export SENTRY_AUTH_TOKEN=...
+export SENTRY_ORG=...
+export SENTRY_PROJECT=...
+export SENTRY_ENVIRONMENT=production
+export SENTRY_API_URL=https://de.sentry.io
+uv run manage.py threadmill inspector
 ```
 
-Replace the project ID and environment in the JSON.
 The token needs the `org:write` scope.
+`SENTRY_API_URL` defaults to `https://sentry.io`.
+`SENTRY_ENVIRONMENT` is optional.
 
 ### Autoscaling
 

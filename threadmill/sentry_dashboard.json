@@ -1,8 +1,8 @@
 {
   "title": "Threadmill Tasks and Workers",
   "period": "24h",
-  "projects": ["4511910722273360"],
-  "environment": ["production"],
+  "projects": [],
+  "environment": [],
   "filters": {
     "releases": [],
     "releaseIds": [],
