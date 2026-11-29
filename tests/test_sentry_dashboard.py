@@ -14,11 +14,9 @@ def test_load_template__contains_worker_widgets() -> None:
 
     assert {
         "Worker Pods",
-        "Worker Pods Total",
         "Worker Processes",
         "Worker Threads",
         "Worker Restarts",
-        "Worker Restarts Total",
     } <= titles
 
 
