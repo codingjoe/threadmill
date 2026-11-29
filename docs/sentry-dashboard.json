@@ -1,0 +1,231 @@
+{
+  "title": "Threadmill Tasks and Workers",
+  "period": "24h",
+  "projects": ["4511910722273360"],
+  "environment": ["production"],
+  "filters": {
+    "releases": [],
+    "releaseIds": [],
+    "globalFilters": []
+  },
+  "widgets": [
+    {
+      "title": "Task Duration (p95)",
+      "displayType": "line",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 5,
+      "layout": { "x": 0, "y": 0, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "task",
+            "p95(value,threadmill.task.duration,distribution,millisecond)"
+          ],
+          "aggregates": [
+            "p95(value,threadmill.task.duration,distribution,millisecond)"
+          ],
+          "columns": ["task"],
+          "orderby": "-p95(value,threadmill.task.duration,distribution,millisecond)"
+        }
+      ]
+    },
+    {
+      "title": "Task Ingress",
+      "displayType": "bar",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 5,
+      "layout": { "x": 3, "y": 0, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "queue",
+            "per_minute(value,threadmill.queue.ingress,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.queue.ingress,counter,none)"
+          ],
+          "columns": ["queue"],
+          "orderby": "-per_minute(value,threadmill.queue.ingress,counter,none)"
+        }
+      ]
+    },
+    {
+      "title": "Queue Depth (max)",
+      "displayType": "bar",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 5,
+      "layout": { "x": 0, "y": 2, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": "status:ready",
+          "fields": [
+            "queue",
+            "max(value,threadmill.queue.depth,gauge,none)"
+          ],
+          "aggregates": [
+            "max(value,threadmill.queue.depth,gauge,none)"
+          ],
+          "columns": ["queue"],
+          "orderby": "-max(value,threadmill.queue.depth,gauge,none)"
+        }
+      ]
+    },
+    {
+      "title": "Task Egress",
+      "displayType": "bar",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 5,
+      "layout": { "x": 3, "y": 2, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "queue",
+            "per_minute(value,threadmill.queue.egress,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.queue.egress,counter,none)"
+          ],
+          "columns": ["queue"],
+          "orderby": "-per_minute(value,threadmill.queue.egress,counter,none)"
+        }
+      ]
+    },
+    {
+      "title": "Worker Pods",
+      "displayType": "area",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 20,
+      "layout": { "x": 0, "y": 4, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "server.address",
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "columns": ["server.address"],
+          "orderby": "-per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+        }
+      ]
+    },
+    {
+      "title": "Worker Pods Total",
+      "displayType": "line",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": null,
+      "layout": { "x": 3, "y": 4, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "columns": [],
+          "orderby": null
+        }
+      ]
+    },
+    {
+      "title": "Worker Processes",
+      "displayType": "line",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 20,
+      "layout": { "x": 0, "y": 6, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "server.address",
+            "avg(value,threadmill.worker.process.count,gauge,none)"
+          ],
+          "aggregates": [
+            "avg(value,threadmill.worker.process.count,gauge,none)"
+          ],
+          "columns": ["server.address"],
+          "orderby": "-avg(value,threadmill.worker.process.count,gauge,none)"
+        }
+      ]
+    },
+    {
+      "title": "Worker Threads",
+      "displayType": "line",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 20,
+      "layout": { "x": 3, "y": 6, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "server.address",
+            "avg(value,threadmill.worker.thread.count,gauge,none)"
+          ],
+          "aggregates": [
+            "avg(value,threadmill.worker.thread.count,gauge,none)"
+          ],
+          "columns": ["server.address"],
+          "orderby": "-avg(value,threadmill.worker.thread.count,gauge,none)"
+        }
+      ]
+    },
+    {
+      "title": "Worker Restarts",
+      "displayType": "bar",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 20,
+      "layout": { "x": 0, "y": 8, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "server.address",
+            "sum(value,threadmill.worker.restart,counter,none)"
+          ],
+          "aggregates": [
+            "sum(value,threadmill.worker.restart,counter,none)"
+          ],
+          "columns": ["server.address"],
+          "orderby": "-sum(value,threadmill.worker.restart,counter,none)"
+        }
+      ]
+    },
+    {
+      "title": "Worker Restarts Total",
+      "displayType": "big_number",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": null,
+      "layout": { "x": 3, "y": 8, "w": 3, "h": 2 },
+      "queries": [
+        {
+          "conditions": null,
+          "fields": [
+            "sum(value,threadmill.worker.restart,counter,none)"
+          ],
+          "aggregates": [
+            "sum(value,threadmill.worker.restart,counter,none)"
+          ],
+          "columns": [],
+          "orderby": null
+        }
+      ]
+    }
+  ]
+}

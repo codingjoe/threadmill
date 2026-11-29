@@ -153,6 +153,19 @@ uv add "threadmill[sentry]"
 | `threadmill.worker.node.heartbeat` | counter      | none                                              | Node heartbeat. The value is the sample interval in minutes. `per_minute` gives the pod count over time. |
 | `threadmill.task.duration`         | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds                                                             |
 
+A dashboard template is in [`docs/sentry-dashboard.json`](docs/sentry-dashboard.json).
+Create it with:
+
+```console
+curl -X POST "https://sentry.io/api/0/organizations/<org>/dashboards/" \
+  -H "Authorization: Bearer $SENTRY_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data @docs/sentry-dashboard.json
+```
+
+Replace the project ID and environment in the JSON.
+The token needs the `org:write` scope.
+
 ### Autoscaling
 
 Threadmill exposes queue stats as JSON for KEDA's `metrics-api` scaler.
