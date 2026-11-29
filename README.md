@@ -155,9 +155,6 @@ uv add "threadmill[sentry]"
 
 The inspector can create a dashboard from the bundled template.
 Press `s` or use the command palette.
-The form defaults to `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_ENVIRONMENT`, and `SENTRY_API_URL` when set.
-The token needs the `org:write` scope.
-`SENTRY_API_URL` defaults to `https://sentry.io`.
 
 ### Autoscaling
 
