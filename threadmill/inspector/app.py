@@ -5,7 +5,6 @@ import dataclasses
 import datetime
 import logging
 import math
-import os
 import time
 import typing
 from typing import Any
@@ -40,8 +39,8 @@ from ..backends.base import (
     TelemetryDirection,
     ThreadmillTaskBackend,
 )
-from ..sentry_dashboard import create_dashboard_from_environment
-from .screens import ConfirmScreen, PurgeScreen
+from ..sentry_dashboard import create_dashboard
+from .screens import ConfirmScreen, PurgeScreen, SentryDashboardScreen
 from .telemetry import TelemetryBuffer
 
 logger = logging.getLogger(__name__)
@@ -470,15 +469,6 @@ class InspectorApp(App):
         Binding("q", "quit", "Quit"),
     ]
 
-    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Enable dashboard upload only when Sentry API settings are present."""
-        if action == "upload_sentry_dashboard":
-            return all(
-                os.environ.get(name)
-                for name in ("SENTRY_AUTH_TOKEN", "SENTRY_ORG", "SENTRY_PROJECT")
-            )
-        return True
-
     backend: reactive[ThreadmillTaskBackend] = reactive(None)
     telemetry: reactive[BackendTelemetry] = reactive(None, always_update=True)
 
@@ -557,21 +547,25 @@ class InspectorApp(App):
         self.exit()
 
     def action_upload_sentry_dashboard(self) -> None:
-        """Create the Sentry dashboard from the bundled template."""
-        self.push_screen(
-            ConfirmScreen("Create the Sentry dashboard from the bundled template?"),
-            self._do_upload_sentry_dashboard,
-        )
+        """Collect Sentry API settings and create the dashboard."""
+        self.push_screen(SentryDashboardScreen(), self._do_upload_sentry_dashboard)
 
-    def _do_upload_sentry_dashboard(self, confirmed: bool) -> None:
-        if confirmed:
-            self._create_sentry_dashboard()
+    def _do_upload_sentry_dashboard(self, values: dict[str, str] | None) -> None:
+        if values is not None:
+            self._create_sentry_dashboard(values)
 
     @work(exclusive=True, group="sentry-dashboard")
-    async def _create_sentry_dashboard(self) -> None:
+    async def _create_sentry_dashboard(self, values: dict[str, str]) -> None:
         """Upload the dashboard without blocking the UI."""
         try:
-            url = await asyncio.to_thread(create_dashboard_from_environment)
+            url = await asyncio.to_thread(
+                create_dashboard,
+                organization=values["organization"],
+                project_ids=[int(project) for project in values["project"].split(",")],
+                environment=([values["environment"]] if values["environment"] else []),
+                auth_token=values["auth_token"],
+                api_url=values["api_url"],
+            )
         except Exception:
             logger.exception("Failed to create Sentry dashboard")
             self.notify("Sentry dashboard upload failed.", severity="error")

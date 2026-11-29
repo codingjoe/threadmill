@@ -154,20 +154,10 @@ uv add "threadmill[sentry]"
 | `threadmill.task.duration`         | distribution | `task`, `outcome` (successful, failed), `attempt` | Duration of one task attempt in milliseconds                                                             |
 
 The inspector can create a dashboard from the bundled template.
-Set the Sentry API token and organization, then press `s` or use the command palette:
-
-```console
-export SENTRY_AUTH_TOKEN=...
-export SENTRY_ORG=...
-export SENTRY_PROJECT=...
-export SENTRY_ENVIRONMENT=production
-export SENTRY_API_URL=https://de.sentry.io
-uv run manage.py threadmill inspector
-```
-
+Press `s` or use the command palette.
+The form defaults to `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_ENVIRONMENT`, and `SENTRY_API_URL` when set.
 The token needs the `org:write` scope.
 `SENTRY_API_URL` defaults to `https://sentry.io`.
-`SENTRY_ENVIRONMENT` is optional.
 
 ### Autoscaling
 

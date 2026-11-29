@@ -2,7 +2,6 @@
 
 import importlib.resources
 import json
-import os
 import urllib.request
 
 
@@ -43,18 +42,3 @@ def create_dashboard(
     )
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
         return json.load(response)["url"]
-
-
-def create_dashboard_from_environment() -> str:
-    """Create the dashboard from Sentry environment variables."""
-    project_ids = [int(project) for project in os.environ["SENTRY_PROJECT"].split(",")]
-    environment = (
-        [os.environ["SENTRY_ENVIRONMENT"]] if "SENTRY_ENVIRONMENT" in os.environ else []
-    )
-    return create_dashboard(
-        organization=os.environ["SENTRY_ORG"],
-        project_ids=project_ids,
-        environment=environment,
-        auth_token=os.environ["SENTRY_AUTH_TOKEN"],
-        api_url=os.environ.get("SENTRY_API_URL", "https://sentry.io"),
-    )
