@@ -904,7 +904,9 @@ class TestTaskExecutor:
     @pytest.mark.parametrize(
         "sample", ["report_worker_metrics", "report_queue_metrics"]
     )
-    def test_report_metrics__zero_interval_disables_sampling(self, monkeypatch, sample):
+    def test_metric_samplers__zero_interval_disables_sampling(
+        self, monkeypatch, sample
+    ):
         """Skip sampling when the interval is zero."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
