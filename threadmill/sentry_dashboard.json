@@ -15,10 +15,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 5,
-      "layout": { "x": 0, "y": 0, "w": 3, "h": 2 },
+      "layout": { "x": 0, "y": 0, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
-          "conditions": null,
+          "conditions": "",
           "fields": [
             "task",
             "p95(value,threadmill.task.duration,distribution,millisecond)"
@@ -37,10 +37,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 5,
-      "layout": { "x": 3, "y": 0, "w": 3, "h": 2 },
+      "layout": { "x": 3, "y": 0, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
-          "conditions": null,
+          "conditions": "",
           "fields": [
             "queue",
             "per_minute(value,threadmill.queue.ingress,counter,none)"
@@ -59,7 +59,7 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 5,
-      "layout": { "x": 0, "y": 2, "w": 3, "h": 2 },
+      "layout": { "x": 0, "y": 2, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
           "conditions": "status:ready",
@@ -81,10 +81,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 5,
-      "layout": { "x": 3, "y": 2, "w": 3, "h": 2 },
+      "layout": { "x": 3, "y": 2, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
-          "conditions": null,
+          "conditions": "",
           "fields": [
             "queue",
             "per_minute(value,threadmill.queue.egress,counter,none)"
@@ -103,10 +103,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 20,
-      "layout": { "x": 0, "y": 4, "w": 3, "h": 2 },
+      "layout": { "x": 0, "y": 4, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
-          "conditions": null,
+          "conditions": "",
           "fields": [
             "server.address",
             "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
@@ -118,7 +118,7 @@
           "orderby": "-per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
         },
         {
-          "conditions": null,
+          "conditions": "",
           "fields": [
             "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
           ],
@@ -137,10 +137,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 20,
-      "layout": { "x": 3, "y": 4, "w": 3, "h": 2 },
+      "layout": { "x": 3, "y": 4, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
-          "conditions": null,
+          "conditions": "",
           "fields": [
             "server.address",
             "max(value,threadmill.worker.process.count,gauge,none)"
@@ -159,10 +159,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 20,
-      "layout": { "x": 0, "y": 6, "w": 3, "h": 2 },
+      "layout": { "x": 0, "y": 6, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
-          "conditions": null,
+          "conditions": "",
           "fields": [
             "server.address",
             "max(value,threadmill.worker.thread.count,gauge,none)"
@@ -181,10 +181,10 @@
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 20,
-      "layout": { "x": 3, "y": 6, "w": 3, "h": 2 },
+      "layout": { "x": 3, "y": 6, "w": 3, "h": 2, "minH": 1 },
       "queries": [
         {
-          "conditions": null,
+          "conditions": "",
           "fields": [
             "server.address",
             "sum(value,threadmill.worker.restart,counter,none)"
