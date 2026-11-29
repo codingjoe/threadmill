@@ -1073,7 +1073,7 @@ class TestSentryDashboardAction:
 
         def create_dashboard(**kwargs):
             message = "upload failed"
-            raise RuntimeError(message)
+            raise OSError(message)
 
         monkeypatch.setattr(inspector_app_module, "create_dashboard", create_dashboard)
         app = InspectorApp(backend=default_task_backend)

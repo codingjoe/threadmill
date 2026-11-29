@@ -572,7 +572,7 @@ class InspectorApp(App):
                 auth_token=values["auth_token"],
                 api_url=values["api_url"],
             )
-        except Exception:
+        except OSError, ValueError:
             logger.exception("Failed to create Sentry dashboard")
             self.notify("Sentry dashboard upload failed.", severity="error")
         else:
