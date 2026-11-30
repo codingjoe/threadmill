@@ -124,17 +124,6 @@
           ],
           "columns": ["server.address"],
           "orderby": "-per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
-        },
-        {
-          "conditions": "",
-          "fields": [
-            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
-          ],
-          "aggregates": [
-            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
-          ],
-          "columns": [],
-          "orderby": "-per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
         }
       ]
     },
@@ -142,7 +131,7 @@
 
     {
       "title": "Worker Threads",
-      "displayType": "line",
+      "displayType": "area",
       "widgetType": "tracemetrics",
       "interval": "1h",
       "limit": 10,
