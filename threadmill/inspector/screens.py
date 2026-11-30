@@ -1,10 +1,12 @@
-"""Modal confirmation screens for inspector queue actions."""
+"""Modal dialogs for inspector queue actions and dashboard upload."""
+
+import os
 
 from textual.app import ComposeResult
-from textual.containers import Vertical
+from textual.containers import Vertical, VerticalScroll
 from textual.events import Key
 from textual.screen import ModalScreen
-from textual.widgets import Input, Label
+from textual.widgets import Button, Input, Label
 
 
 class ConfirmScreen(ModalScreen[bool]):
@@ -50,3 +52,52 @@ class PurgeScreen(ModalScreen[bool]):
     def on_key(self, event: Key) -> None:
         if event.key == "escape":
             self.dismiss(False)
+
+
+class SentryDashboardScreen(ModalScreen[dict[str, str] | None]):
+    """Prompt for credentials and target settings, prefilled from the environment."""
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog", classes="warning"):
+            yield Label("Create the Sentry dashboard", id="prompt")
+            with VerticalScroll():
+                yield Label("Auth token")
+                yield Input(
+                    value=os.getenv("SENTRY_AUTH_TOKEN", ""),
+                    password=True,
+                    id="auth-token",
+                )
+                yield Label("Organization")
+                yield Input(value=os.getenv("SENTRY_ORG", ""), id="organization")
+                yield Label("Project")
+                yield Input(value=os.getenv("SENTRY_PROJECT", ""), id="project")
+                yield Label("Environment")
+                yield Input(
+                    value=os.getenv("SENTRY_ENVIRONMENT", "production"),
+                    id="environment",
+                )
+            yield Button("Create", variant="primary", id="create")
+            yield Label(
+                "Press Enter to create, Esc to cancel.",
+                id="instruction",
+            )
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self._submit()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self._submit()
+
+    def _submit(self) -> None:
+        self.dismiss(
+            {
+                "auth_token": self.query_one("#auth-token", Input).value,
+                "organization": self.query_one("#organization", Input).value,
+                "project": self.query_one("#project", Input).value,
+                "environment": self.query_one("#environment", Input).value,
+            }
+        )
+
+    def on_key(self, event: Key) -> None:
+        if event.key == "escape":
+            self.dismiss(None)

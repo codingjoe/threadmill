@@ -1,0 +1,166 @@
+{
+  "title": "Threadmill Tasks and Workers",
+  "period": "24h",
+  "projects": [],
+  "environment": [],
+  "filters": {
+    "releases": [],
+    "releaseIds": [],
+    "globalFilters": []
+  },
+  "widgets": [
+    {
+      "title": "Task Duration (p95)",
+      "displayType": "line",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 5,
+      "thresholds": {
+        "max_values": { "max1": 30, "max2": 600 },
+        "unit": "second"
+      },
+      "layout": { "x": 0, "y": 0, "w": 3, "h": 2, "minH": 1 },
+      "queries": [
+        {
+          "conditions": "",
+          "fields": [
+            "task",
+            "p95(value,threadmill.task.duration,distribution,millisecond)"
+          ],
+          "aggregates": [
+            "p95(value,threadmill.task.duration,distribution,millisecond)"
+          ],
+          "columns": ["task"],
+          "orderby": "-p95(value,threadmill.task.duration,distribution,millisecond)"
+        }
+      ]
+    },
+    {
+      "title": "Task Ingress",
+      "displayType": "bar",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 5,
+      "layout": { "x": 3, "y": 0, "w": 3, "h": 2, "minH": 1 },
+      "queries": [
+        {
+          "conditions": "",
+          "fields": [
+            "queue",
+            "per_minute(value,threadmill.queue.ingress,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.queue.ingress,counter,none)"
+          ],
+          "columns": ["queue"],
+          "orderby": "-per_minute(value,threadmill.queue.ingress,counter,none)"
+        }
+      ]
+    },
+    {
+      "title": "Queue Depth (max)",
+      "displayType": "bar",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 5,
+      "thresholds": {
+        "max_values": { "max1": 100, "max2": 1000 },
+        "unit": null
+      },
+      "layout": { "x": 0, "y": 2, "w": 3, "h": 2, "minH": 1 },
+      "queries": [
+        {
+          "conditions": "status:ready",
+          "fields": [
+            "queue",
+            "max(value,threadmill.queue.depth,gauge,none)"
+          ],
+          "aggregates": [
+            "max(value,threadmill.queue.depth,gauge,none)"
+          ],
+          "columns": ["queue"],
+          "orderby": "-max(value,threadmill.queue.depth,gauge,none)"
+        }
+      ]
+    },
+    {
+      "title": "Task Egress",
+      "displayType": "bar",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 5,
+      "layout": { "x": 3, "y": 2, "w": 3, "h": 2, "minH": 1 },
+      "queries": [
+        {
+          "conditions": "",
+          "fields": [
+            "queue",
+            "per_minute(value,threadmill.queue.egress,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.queue.egress,counter,none)"
+          ],
+          "columns": ["queue"],
+          "orderby": "-per_minute(value,threadmill.queue.egress,counter,none)"
+        }
+      ]
+    },
+    {
+      "title": "Worker Nodes",
+      "displayType": "area",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 10,
+      "layout": { "x": 0, "y": 4, "w": 3, "h": 2, "minH": 1 },
+      "queries": [
+        {
+          "conditions": "",
+          "fields": [
+            "server.address",
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "columns": ["server.address"],
+          "orderby": "-per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+        },
+        {
+          "conditions": "",
+          "fields": [
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "aggregates": [
+            "per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+          ],
+          "columns": [],
+          "orderby": "-per_minute(value,threadmill.worker.node.heartbeat,counter,none)"
+        }
+      ]
+    },
+
+
+    {
+      "title": "Worker Threads",
+      "displayType": "line",
+      "widgetType": "tracemetrics",
+      "interval": "1h",
+      "limit": 10,
+      "layout": { "x": 3, "y": 4, "w": 3, "h": 2, "minH": 1 },
+      "queries": [
+        {
+          "conditions": "",
+          "fields": [
+            "server.address",
+            "max(value,threadmill.worker.thread.count,gauge,none)"
+          ],
+          "aggregates": [
+            "max(value,threadmill.worker.thread.count,gauge,none)"
+          ],
+          "columns": ["server.address"],
+          "orderby": "-max(value,threadmill.worker.thread.count,gauge,none)"
+        }
+      ]
+    }
+  ]
+}

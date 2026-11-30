@@ -75,6 +75,7 @@ module.name = "threadmill"
 [tool.ruff]
 src = [ "benchmarks", "tests", "threadmill" ]
 lint.extend-select = [
+  "BLE",
   "C90",
   "D",
   "D213",

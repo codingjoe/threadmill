@@ -414,15 +414,28 @@ class StubQueueStatsBackend:
         return self.telemetry
 
 
+class StubUnsupportedQueueStatsBackend:
+    """Raise NotImplementedError for every stats request."""
+
+    async def queue_stats(self) -> BackendTelemetry:
+        """Raise like the backend base class."""
+        raise NotImplementedError
+
+
 class StubSentryMetrics:
-    """Record Sentry gauges without an initialized SDK."""
+    """Record Sentry metrics without an initialized SDK."""
 
     def __init__(self) -> None:
         self.gauges: list[tuple] = []
+        self.counts: list[tuple] = []
 
     def gauge(self, name, value, *, attributes=None) -> None:
         """Record one gauge value."""
         self.gauges.append((name, value, attributes))
+
+    def count(self, name, value, *, attributes=None) -> None:
+        """Record one counter value."""
+        self.counts.append((name, value, attributes))
 
 
 class StubSentryEvents:
@@ -805,7 +818,7 @@ class TestTaskExecutor:
         executor.worker_processes[0].shutdown()
 
     def test_report_queue_depth__reports_counts(self, monkeypatch):
-        """Emit per-queue counts once per sample interval."""
+        """Emit per-queue counts."""
         backend = StubQueueStatsBackend(
             BackendTelemetry(
                 queues={
@@ -827,12 +840,9 @@ class TestTaskExecutor:
             workers=2,
             threads=3,
             queues=("default",),
-            sample_interval=datetime.timedelta(seconds=7),
         )
         sentry_metrics = StubSentryMetrics()
-        shutdown_requested = StubShutdownEvent()
         monkeypatch.setattr(executor_module, "sentry_metrics", sentry_metrics)
-        executor.shutdown_requested = shutdown_requested
 
         executor.report_queue_depth()
 
@@ -841,9 +851,13 @@ class TestTaskExecutor:
             ("threadmill.queue.depth", 2, {"queue": "default", "status": "running"}),
             ("threadmill.queue.depth", 1, {"queue": "default", "status": "deferred"}),
         ]
-        assert shutdown_requested.timeouts == [7.0]
 
-    def test_report_queue_depth__zero_interval_disables_sampling(self, monkeypatch):
+    @pytest.mark.parametrize(
+        "sample", ["report_worker_metrics", "report_queue_metrics"]
+    )
+    def test_metric_samplers__zero_interval_disables_sampling(
+        self, monkeypatch, sample
+    ):
         """Skip sampling when the interval is zero."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
@@ -853,12 +867,118 @@ class TestTaskExecutor:
         sentry_metrics = StubSentryMetrics()
         monkeypatch.setattr(executor_module, "sentry_metrics", sentry_metrics)
 
-        executor.report_queue_depth()
+        getattr(executor, sample)()
 
         assert sentry_metrics.gauges == []
 
-    def test_report_worker_counts__reports_live_processes(self, monkeypatch):
-        """Report only live worker processes and their threads."""
+    def test_report_worker_metrics__samples_until_shutdown(self, monkeypatch):
+        """Report worker threads and one node heartbeat per interval until shutdown."""
+        executor = TaskExecutor(
+            backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
+            workers=2,
+            threads=3,
+            queues=("default",),
+            sample_interval=datetime.timedelta(seconds=7),
+        )
+        sentry_metrics = StubSentryMetrics()
+        monkeypatch.setattr(executor_module, "sentry_metrics", sentry_metrics)
+        executor.worker_processes = [
+            StubWorker(alive=True),
+            StubWorker(alive=False),
+        ]
+        shutdown_requested = StubShutdownEvent()
+        executor.shutdown_requested = shutdown_requested
+
+        executor.report_worker_metrics()
+
+        assert sentry_metrics.gauges == [
+            ("threadmill.worker.thread.count", 3, None),
+        ]
+        assert sentry_metrics.counts == [
+            ("threadmill.worker.node.heartbeat", 7 / 60, None),
+        ]
+        assert shutdown_requested.timeouts == [7.0]
+
+    def test_report_worker_metrics__skips_heartbeat_without_sentry_metrics(
+        self, monkeypatch
+    ):
+        """Sample worker threads without a heartbeat when Sentry metrics are disabled."""
+        executor = TaskExecutor(
+            backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
+            queues=("default",),
+            sample_interval=datetime.timedelta(seconds=7),
+        )
+        monkeypatch.setattr(executor_module, "sentry_metrics", None)
+        shutdown_requested = StubShutdownEvent()
+        executor.shutdown_requested = shutdown_requested
+
+        executor.report_worker_metrics()
+
+        assert shutdown_requested.timeouts == [7.0]
+
+    def test_report_queue_metrics__samples_until_shutdown(self, monkeypatch):
+        """Report queue depths once per interval until shutdown."""
+        backend = StubQueueStatsBackend(
+            BackendTelemetry(
+                queues={
+                    "default": QueueStats(
+                        counts=QueueCounts(
+                            ready=5, running=2, deferred=1, successful=0, failed=0
+                        ),
+                        rates=QueueRates(
+                            interval=datetime.timedelta(seconds=60),
+                            ingress=0,
+                            egress=0,
+                        ),
+                    )
+                }
+            )
+        )
+        executor = TaskExecutor(
+            backend=backend,
+            queues=("default",),
+            sample_interval=datetime.timedelta(seconds=7),
+        )
+        sentry_metrics = StubSentryMetrics()
+        monkeypatch.setattr(executor_module, "sentry_metrics", sentry_metrics)
+        shutdown_requested = StubShutdownEvent()
+        executor.shutdown_requested = shutdown_requested
+
+        executor.report_queue_metrics()
+
+        assert sentry_metrics.gauges == [
+            ("threadmill.queue.depth", 5, {"queue": "default", "status": "ready"}),
+            ("threadmill.queue.depth", 2, {"queue": "default", "status": "running"}),
+            ("threadmill.queue.depth", 1, {"queue": "default", "status": "deferred"}),
+        ]
+        assert shutdown_requested.timeouts == [7.0]
+
+    def test_report_queue_metrics__disables_sampling_when_unsupported(
+        self, monkeypatch, caplog
+    ):
+        """Disable queue sampling when the backend lacks queue stats."""
+        executor = TaskExecutor(
+            backend=StubUnsupportedQueueStatsBackend(),
+            queues=("default",),
+            sample_interval=datetime.timedelta(seconds=7),
+        )
+        sentry_metrics = StubSentryMetrics()
+        monkeypatch.setattr(executor_module, "sentry_metrics", sentry_metrics)
+        shutdown_requested = StubShutdownEvent()
+        executor.shutdown_requested = shutdown_requested
+
+        with caplog.at_level(logging.WARNING, logger=executor_module.logger.name):
+            executor.report_queue_metrics()
+
+        assert (
+            "Backend does not support queue stats. Disabling queue depth sampling."
+            in caplog.text
+        )
+        assert shutdown_requested.timeouts == []
+        assert sentry_metrics.gauges == []
+
+    def test_report_worker_threads__reports_live_threads(self, monkeypatch):
+        """Report only live worker threads."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
             workers=3,
@@ -873,15 +993,14 @@ class TestTaskExecutor:
             StubWorker(alive=True),
         ]
 
-        executor.report_worker_counts()
+        executor.report_worker_threads()
 
         assert sentry_metrics.gauges == [
-            ("threadmill.worker.count", 2, {"pool": "process"}),
-            ("threadmill.worker.count", 4, {"pool": "thread"}),
+            ("threadmill.worker.thread.count", 4, None),
         ]
 
-    def test_shutdown__reports_zero_worker_counts(self, monkeypatch):
-        """Report zero workers when the pool shuts down."""
+    def test_shutdown__reports_zero_worker_threads(self, monkeypatch):
+        """Report zero worker threads when the pool shuts down."""
         executor = TaskExecutor(
             backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
             queues=("default",),
@@ -893,9 +1012,23 @@ class TestTaskExecutor:
         executor.shutdown()
 
         assert sentry_metrics.gauges == [
-            ("threadmill.worker.count", 0, {"pool": "process"}),
-            ("threadmill.worker.count", 0, {"pool": "thread"}),
+            ("threadmill.worker.thread.count", 0, None),
         ]
+
+    def test_shutdown__skips_worker_threads_without_sampling(self, monkeypatch):
+        """Skip the final worker thread count when sampling is disabled."""
+        executor = TaskExecutor(
+            backend=StubQueueStatsBackend(BackendTelemetry(queues={})),
+            queues=("default",),
+            sample_interval=datetime.timedelta(0),
+        )
+        sentry_metrics = StubSentryMetrics()
+        monkeypatch.setattr(executor_module, "sentry_metrics", sentry_metrics)
+        executor.pool_maintainer = threading.current_thread()
+
+        executor.shutdown()
+
+        assert sentry_metrics.gauges == []
 
 
 class TestWorkerProcess:

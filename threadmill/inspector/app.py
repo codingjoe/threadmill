@@ -39,7 +39,9 @@ from ..backends.base import (
     TelemetryDirection,
     ThreadmillTaskBackend,
 )
-from .screens import ConfirmScreen, PurgeScreen
+from ..executor import sentry_metrics
+from ..sentry_dashboard import create_dashboard
+from .screens import ConfirmScreen, PurgeScreen, SentryDashboardScreen
 from .telemetry import TelemetryBuffer
 
 logger = logging.getLogger(__name__)
@@ -464,8 +466,14 @@ class InspectorApp(App):
             Binding(key, f"switch_tab('tab-{tab_id}')", tab_id.capitalize())
             for tab_id, key in TAB_KEYS.items()
         ),
+        Binding("s", "upload_sentry_dashboard", "Sentry"),
         Binding("q", "quit", "Quit"),
     ]
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return (
+            sentry_metrics is not None if action == "upload_sentry_dashboard" else True
+        )
 
     backend: reactive[ThreadmillTaskBackend] = reactive(None)
     telemetry: reactive[BackendTelemetry] = reactive(None, always_update=True)
@@ -543,6 +551,30 @@ class InspectorApp(App):
     def action_quit(self) -> None:
         """Exit the TUI."""
         self.exit()
+
+    def action_upload_sentry_dashboard(self) -> None:
+        """Open the form for the Sentry dashboard upload."""
+        self.push_screen(SentryDashboardScreen(), self._do_upload_sentry_dashboard)
+
+    def _do_upload_sentry_dashboard(self, values: dict[str, str] | None) -> None:
+        if values is not None:
+            self._create_sentry_dashboard(values)
+
+    @work(exclusive=True, group="sentry-dashboard")
+    async def _create_sentry_dashboard(self, values: dict[str, str]) -> None:
+        try:
+            url = await asyncio.to_thread(
+                create_dashboard,
+                organization=values["organization"],
+                project_ids=[int(project) for project in values["project"].split(",")],
+                environment=([values["environment"]] if values["environment"] else []),
+                auth_token=values["auth_token"],
+            )
+        except OSError, ValueError:
+            logger.exception("Failed to create Sentry dashboard")
+            self.notify("Sentry dashboard upload failed.", severity="error")
+        else:
+            self.notify(f"Sentry dashboard created: {url}")
 
     def _after_action(self, message: str) -> None:
         """Refresh telemetry and tasks after a mutating queue action."""

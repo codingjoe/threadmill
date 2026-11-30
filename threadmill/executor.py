@@ -191,14 +191,13 @@ class TaskExecutor:
         self.pool_maintainer = threading.Thread(
             target=self.maintain_worker_pool, daemon=True
         )
-        self.report_worker_counts()
         threads = [self.pool_maintainer]
         if sentry_metrics is not None:
-            threads.append(
-                threading.Thread(
-                    target=self.report_queue_depth,
-                    name="threadmill-queue-depth",
-                    daemon=True,
+            threads.extend(
+                threading.Thread(target=target, name=name, daemon=True)
+                for target, name in (
+                    (self.report_worker_metrics, "threadmill-worker-metrics"),
+                    (self.report_queue_metrics, "threadmill-queue-metrics"),
                 )
             )
         if self.backend.broker_class:
@@ -225,14 +224,16 @@ class TaskExecutor:
             self.broker.shutdown()
         with ThreadPoolExecutor(max_workers=self.process_count) as executor:
             executor.map(lambda worker: worker.shutdown(), self.worker_processes)
-        if self.pool_maintainer is not None:
-            self.report_worker_counts()
+        if (
+            self.pool_maintainer is not None
+            and self.sample_interval > datetime.timedelta(0)
+        ):
+            self.report_worker_threads()
 
     def maintain_worker_pool(self) -> None:
         """Restart worker processes that have exited, until shutdown is requested."""
         while not self.shutdown_requested.is_set():
             all_dead = True
-            replaced = False
             for index, worker in enumerate(self.worker_processes):
                 if worker.is_alive():
                     all_dead = False
@@ -247,46 +248,64 @@ class TaskExecutor:
                     logger.warning(
                         "Unable to start worker-%d. Retrying ...", index, exc_info=error
                     )
-                replaced = True
-            if replaced:
-                self.report_worker_counts()
             if all_dead and self.exit_empty:
                 self.shutdown()
                 return
             self.shutdown_requested.wait(1)
 
-    def report_worker_counts(self) -> None:
-        """Record the live worker process and thread counts."""
+    def report_worker_metrics(self):
+        """Emit worker thread counts and one node heartbeat once per interval."""
+        while (
+            self.sample_interval > datetime.timedelta(0)
+            and not self.shutdown_requested.is_set()
+        ):
+            self.report_worker_threads()
+            if sentry_metrics is not None:
+                sentry_metrics.count(
+                    "threadmill.worker.node.heartbeat",
+                    self.sample_interval.total_seconds() / 60,
+                )
+            self.shutdown_requested.wait(self.sample_interval.total_seconds())
+
+    def report_queue_metrics(self):
+        """Emit ready, running, and deferred counts once per interval until shutdown."""
+        while (
+            self.sample_interval > datetime.timedelta(0)
+            and not self.shutdown_requested.is_set()
+        ):
+            try:
+                self.report_queue_depth()
+            except NotImplementedError:
+                logger.warning(
+                    "Backend does not support queue stats."
+                    " Disabling queue depth sampling."
+                )
+                return
+            self.shutdown_requested.wait(self.sample_interval.total_seconds())
+
+    def report_worker_threads(self) -> None:
+        """Record the configured worker thread capacity."""
         if sentry_metrics is not None:
             process_count = sum(worker.is_alive() for worker in self.worker_processes)
             sentry_metrics.gauge(
-                "threadmill.worker.count",
-                process_count,
-                attributes={"pool": "process"},
-            )
-            sentry_metrics.gauge(
-                "threadmill.worker.count",
+                "threadmill.worker.thread.count",
                 process_count * self.thread_count,
-                attributes={"pool": "thread"},
             )
 
     def report_queue_depth(self) -> None:
-        """Sample queue depth into Sentry until shutdown."""
-        if self.sample_interval > datetime.timedelta(0):
-            while not self.shutdown_requested.is_set():
-                telemetry = asyncio.run(self.backend.queue_stats())
-                for queue_name, stats in telemetry.queues.items():
-                    for status, depth in (
-                        ("ready", stats.counts.ready),
-                        ("running", stats.counts.running),
-                        ("deferred", stats.counts.deferred),
-                    ):
-                        sentry_metrics.gauge(
-                            "threadmill.queue.depth",
-                            depth,
-                            attributes={"queue": queue_name, "status": status},
-                        )
-                self.shutdown_requested.wait(self.sample_interval.total_seconds())
+        """Emit one sample of ready, running, and deferred task counts."""
+        telemetry = asyncio.run(self.backend.queue_stats())
+        for queue_name, stats in telemetry.queues.items():
+            for status, depth in (
+                ("ready", stats.counts.ready),
+                ("running", stats.counts.running),
+                ("deferred", stats.counts.deferred),
+            ):
+                sentry_metrics.gauge(
+                    "threadmill.queue.depth",
+                    depth,
+                    attributes={"queue": queue_name, "status": status},
+                )
 
 
 class WorkerProcess(multiprocessing.Process):
