@@ -106,7 +106,7 @@ lint.per-file-ignores."benchmarks/**" = [
   "S106",
   "S311",
   "S603",
-  "S607"
+  "S607",
 ]
 lint.per-file-ignores."tests/**" = [
   "DJ006",
@@ -118,7 +118,7 @@ lint.per-file-ignores."tests/**" = [
   "S106",
   "S311",
   "S603",
-  "S607"
+  "S607",
 ]
 lint.isort.combine-as-imports = true
 lint.isort.force-wrap-aliases = true
