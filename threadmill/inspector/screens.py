@@ -63,23 +63,18 @@ class SentryDashboardScreen(ModalScreen[dict[str, str] | None]):
             with VerticalScroll():
                 yield Label("Auth token")
                 yield Input(
-                    value=os.environ.get("SENTRY_AUTH_TOKEN", ""),
+                    value=os.getenv("SENTRY_AUTH_TOKEN", ""),
                     password=True,
                     id="auth-token",
                 )
                 yield Label("Organization")
-                yield Input(value=os.environ.get("SENTRY_ORG", ""), id="organization")
+                yield Input(value=os.getenv("SENTRY_ORG", ""), id="organization")
                 yield Label("Project")
-                yield Input(value=os.environ.get("SENTRY_PROJECT", ""), id="project")
+                yield Input(value=os.getenv("SENTRY_PROJECT", ""), id="project")
                 yield Label("Environment")
                 yield Input(
-                    value=os.environ.get("SENTRY_ENVIRONMENT", ""),
+                    value=os.getenv("SENTRY_ENVIRONMENT", "production"),
                     id="environment",
-                )
-                yield Label("API URL")
-                yield Input(
-                    value=os.environ.get("SENTRY_API_URL", "https://sentry.io"),
-                    id="api-url",
                 )
             yield Button("Create", variant="primary", id="create")
             yield Label(
@@ -100,7 +95,6 @@ class SentryDashboardScreen(ModalScreen[dict[str, str] | None]):
                 "organization": self.query_one("#organization", Input).value,
                 "project": self.query_one("#project", Input).value,
                 "environment": self.query_one("#environment", Input).value,
-                "api_url": self.query_one("#api-url", Input).value,
             }
         )
 

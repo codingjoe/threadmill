@@ -4,8 +4,6 @@ import io
 import json
 import re
 
-import pytest
-
 from threadmill import sentry_dashboard
 
 
@@ -88,14 +86,11 @@ def test_create_dashboard__posts_bundled_template(monkeypatch) -> None:
         project_ids=[1],
         environment=["production"],
         auth_token="token",
-        api_url="https://de.sentry.io/",
     )
 
     assert url == "https://sentry.io/dashboard/1/"
     request = captured["request"]
-    assert request.full_url == (
-        "https://de.sentry.io/api/0/organizations/acme/dashboards/"
-    )
+    assert request.full_url == "https://sentry.io/api/0/organizations/acme/dashboards/"
     assert request.get_header("Authorization") == "Bearer token"
     assert request.get_header("Content-type") == "application/json"
     assert captured["timeout"] == 30
@@ -103,15 +98,3 @@ def test_create_dashboard__posts_bundled_template(monkeypatch) -> None:
     assert payload["projects"] == [1]
     assert payload["environment"] == ["production"]
     assert payload["title"] == "Threadmill Tasks and Workers"
-
-
-def test_create_dashboard__rejects_non_http_url() -> None:
-    """Reject API URLs that could use a non-HTTP scheme."""
-    with pytest.raises(ValueError, match="Invalid API URL"):
-        sentry_dashboard.create_dashboard(
-            organization="acme",
-            project_ids=[1],
-            environment=[],
-            auth_token="token",
-            api_url="file:///tmp/dashboard",
-        )

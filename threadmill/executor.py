@@ -253,7 +253,7 @@ class TaskExecutor:
                 return
             self.shutdown_requested.wait(1)
 
-    def report_worker_metrics(self) -> None:
+    def report_worker_metrics(self):
         """Emit worker thread counts and one node heartbeat once per interval."""
         while (
             self.sample_interval > datetime.timedelta(0)
@@ -267,12 +267,8 @@ class TaskExecutor:
                 )
             self.shutdown_requested.wait(self.sample_interval.total_seconds())
 
-    def report_queue_metrics(self) -> None:
-        """
-        Emit ready, running, and deferred counts once per interval until shutdown.
-
-        Sampling stops when the backend cannot provide stats.
-        """
+    def report_queue_metrics(self):
+        """Emit ready, running, and deferred counts once per interval until shutdown."""
         while (
             self.sample_interval > datetime.timedelta(0)
             and not self.shutdown_requested.is_set()
@@ -297,11 +293,7 @@ class TaskExecutor:
             )
 
     def report_queue_depth(self) -> None:
-        """
-        Emit one sample of ready, running, and deferred task counts.
-
-        Backends without telemetry support raise NotImplementedError.
-        """
+        """Emit one sample of ready, running, and deferred task counts."""
         telemetry = asyncio.run(self.backend.queue_stats())
         for queue_name, stats in telemetry.queues.items():
             for status, depth in (

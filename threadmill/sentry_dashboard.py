@@ -20,23 +20,13 @@ def create_dashboard(
     project_ids: list[int],
     environment: list[str],
     auth_token: str,
-    api_url: str = "https://sentry.io",
 ) -> str:
-    """
-    Create the dashboard in Sentry and return its URL.
-
-    The API URL must use http or https; any other scheme raises ValueError.
-    """
+    """Create the dashboard in Sentry and return its URL."""
     template = load_template()
     template["projects"] = project_ids
     template["environment"] = environment
-    api_url = api_url.rstrip("/")
-    if not api_url.startswith(("http://", "https://")):
-        message = "Invalid API URL"
-        raise ValueError(message)
-    # The API URL is operator-controlled and restricted to http and https.
-    request = urllib.request.Request(  # noqa: S310
-        f"{api_url}/api/0/organizations/{organization}/dashboards/",
+    request = urllib.request.Request(
+        f"https://sentry.io/api/0/organizations/{organization}/dashboards/",
         data=json.dumps(template).encode("utf-8"),
         headers={
             "Authorization": f"Bearer {auth_token}",

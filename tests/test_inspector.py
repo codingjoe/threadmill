@@ -1048,7 +1048,6 @@ class TestSentryDashboardAction:
                     "organization": "acme",
                     "project": "1, 2",
                     "environment": "production",
-                    "api_url": "https://de.sentry.io",
                 }
             )
             worker = next(
@@ -1062,7 +1061,6 @@ class TestSentryDashboardAction:
                 "project_ids": [1, 2],
                 "environment": ["production"],
                 "auth_token": "token",
-                "api_url": "https://de.sentry.io",
             }
         ]
 
@@ -1088,7 +1086,6 @@ class TestSentryDashboardAction:
                         "organization": "acme",
                         "project": "1",
                         "environment": "",
-                        "api_url": "https://sentry.io",
                     }
                 )
                 worker = next(
@@ -1184,8 +1181,7 @@ class TestSentryDashboardScreen:
         monkeypatch.setenv("SENTRY_AUTH_TOKEN", "token")
         monkeypatch.setenv("SENTRY_ORG", "acme")
         monkeypatch.setenv("SENTRY_PROJECT", "1")
-        monkeypatch.setenv("SENTRY_ENVIRONMENT", "production")
-        monkeypatch.setenv("SENTRY_API_URL", "https://de.sentry.io")
+        monkeypatch.setenv("SENTRY_ENVIRONMENT", "staging")
         app = InspectorApp(backend=default_task_backend)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.pause()
@@ -1196,8 +1192,7 @@ class TestSentryDashboardScreen:
             assert screen.query_one("#auth-token", Input).value == "token"
             assert screen.query_one("#organization", Input).value == "acme"
             assert screen.query_one("#project", Input).value == "1"
-            assert screen.query_one("#environment", Input).value == "production"
-            assert screen.query_one("#api-url", Input).value == "https://de.sentry.io"
+            assert screen.query_one("#environment", Input).value == "staging"
             await pilot.press("escape")
             await pilot.pause()
         assert result == [None]
@@ -1209,7 +1204,6 @@ class TestSentryDashboardScreen:
             "SENTRY_ORG",
             "SENTRY_PROJECT",
             "SENTRY_ENVIRONMENT",
-            "SENTRY_API_URL",
         ):
             monkeypatch.delenv(variable, raising=False)
         app = InspectorApp(backend=default_task_backend)
@@ -1225,8 +1219,7 @@ class TestSentryDashboardScreen:
                 "auth_token": "",
                 "organization": "",
                 "project": "",
-                "environment": "",
-                "api_url": "https://sentry.io",
+                "environment": "production",
             }
         ]
 
@@ -1237,7 +1230,6 @@ class TestSentryDashboardScreen:
             "SENTRY_ORG",
             "SENTRY_PROJECT",
             "SENTRY_ENVIRONMENT",
-            "SENTRY_API_URL",
         ):
             monkeypatch.delenv(variable, raising=False)
         app = InspectorApp(backend=default_task_backend)
@@ -1257,8 +1249,7 @@ class TestSentryDashboardScreen:
                 "auth_token": "",
                 "organization": "",
                 "project": "",
-                "environment": "",
-                "api_url": "https://sentry.io",
+                "environment": "production",
             }
         ]
 
@@ -1269,7 +1260,6 @@ class TestSentryDashboardScreen:
             "SENTRY_ORG",
             "SENTRY_PROJECT",
             "SENTRY_ENVIRONMENT",
-            "SENTRY_API_URL",
         ):
             monkeypatch.delenv(variable, raising=False)
         app = InspectorApp(backend=default_task_backend)
@@ -1289,7 +1279,6 @@ class TestSentryDashboardScreen:
                 "auth_token": "",
                 "organization": "acme",
                 "project": "",
-                "environment": "",
-                "api_url": "https://sentry.io",
+                "environment": "production",
             }
         ]

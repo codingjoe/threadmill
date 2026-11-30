@@ -471,10 +471,9 @@ class InspectorApp(App):
     ]
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Show the dashboard upload only when Sentry is installed."""
-        if action == "upload_sentry_dashboard":
-            return sentry_metrics is not None
-        return True
+        return (
+            sentry_metrics is not None if action == "upload_sentry_dashboard" else True
+        )
 
     backend: reactive[ThreadmillTaskBackend] = reactive(None)
     telemetry: reactive[BackendTelemetry] = reactive(None, always_update=True)
@@ -570,7 +569,6 @@ class InspectorApp(App):
                 project_ids=[int(project) for project in values["project"].split(",")],
                 environment=([values["environment"]] if values["environment"] else []),
                 auth_token=values["auth_token"],
-                api_url=values["api_url"],
             )
         except OSError, ValueError:
             logger.exception("Failed to create Sentry dashboard")
