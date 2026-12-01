@@ -50,6 +50,7 @@ class TestCommand:
         assert parsed_arguments.sample_interval == datetime.timedelta(seconds=30)
         assert parsed_arguments.prefetch_count is None
         assert parsed_arguments.log_format is None
+        assert parsed_arguments.use_django_logging is False
 
     def test_add_arguments__parse_poll_intervals_as_timedeltas(self):
         """Parse poll options as timedeltas."""
@@ -67,6 +68,13 @@ class TestCommand:
         threadmill.WorkerCommand().add_arguments(parser)
         parsed_arguments = parser.parse_args(["--prefetch-count", "8"])
         assert parsed_arguments.prefetch_count == 8
+
+    def test_add_arguments__parse_use_django_logging(self):
+        """Parse the Django logging option as a boolean flag."""
+        parser = argparse.ArgumentParser()
+        threadmill.WorkerCommand().add_arguments(parser)
+        parsed_arguments = parser.parse_args(["--use-django-logging"])
+        assert parsed_arguments.use_django_logging is True
 
     def test_call_command__log_format(self):
         """Run the worker with the given log format string."""
@@ -125,6 +133,41 @@ class TestCommand:
             "threadmill", logging.INFO, __file__, 1, "Hello %s", ("world",), None
         )
         assert handler.formatter.format(record) == "Hello world"
+
+    def test_call_command__use_django_logging(self):
+        """Leave logging handlers intact when --use-django-logging is enabled."""
+        custom_handler = logging.NullHandler()
+        root_logger = logging.getLogger()
+        root_logger.handlers = [custom_handler]
+        call_command(
+            "threadmill",
+            "worker",
+            verbosity=0,
+            workers=1,
+            exit_empty=True,
+            use_django_logging=True,
+        )
+        assert root_logger.handlers == [custom_handler]
+
+    def test_call_command__use_django_logging_with_log_format__raise_command_error(
+        self,
+    ):
+        """Raise CommandError when --use-django-logging and --log-format are combined."""
+        with pytest.raises(
+            CommandError,
+            match=re.escape(
+                "--use-django-logging cannot be combined with --log-format."
+            ),
+        ):
+            call_command(
+                "threadmill",
+                "worker",
+                verbosity=0,
+                workers=1,
+                exit_empty=True,
+                use_django_logging=True,
+                log_format="%(message)s",
+            )
 
     def test_call_command__prefetch_count(self):
         """Pass the prefetch count through to the running task executor."""

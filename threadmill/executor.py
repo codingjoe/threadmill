@@ -89,7 +89,7 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, cls=DjangoJSONEncoder)
 
 
-logger = multiprocessing.get_logger()
+logger = logging.getLogger(__name__)
 handler = logging.StreamHandler(sys.stdout)
 handler.setFormatter(JsonFormatter())
 
@@ -150,7 +150,9 @@ class TaskExecutor:
     queues: tuple[str]
     broker: Broker | None = dataclasses.field(default=None, init=False)
     exit_empty: bool = False
-    log_formatter: logging.Formatter = dataclasses.field(default_factory=JsonFormatter)
+    log_formatter: logging.Formatter | None = dataclasses.field(
+        default_factory=JsonFormatter
+    )
 
     def __post_init__(self) -> None:
         """Initialize derived orchestration fields and queues."""
@@ -183,7 +185,8 @@ class TaskExecutor:
 
     def run(self) -> None:
         """Start consuming tasks until shutdown is requested."""
-        configure_logging(self.log_formatter)
+        if self.log_formatter is not None:
+            configure_logging(self.log_formatter)
         warn_when_free_threading_is_unavailable()
         self.worker_processes = [
             self.create_worker_process() for _ in range(self.process_count)
@@ -325,7 +328,7 @@ class WorkerProcess(multiprocessing.Process):
         exit_empty: bool = False,
         poll_interval: datetime.timedelta = datetime.timedelta(seconds=0.01),
         poll_max_interval: datetime.timedelta = datetime.timedelta(seconds=1),
-        log_formatter: logging.Formatter,
+        log_formatter: logging.Formatter | None = None,
     ) -> None:
         """Create process with dedicated thread pool for task execution."""
         self.shutdown_requested = multiprocessing.Event()
@@ -346,7 +349,8 @@ class WorkerProcess(multiprocessing.Process):
 
     def run(self) -> None:
         django.setup()
-        configure_logging(self.log_formatter)
+        if self.log_formatter is not None:
+            configure_logging(self.log_formatter)
         ignore_django_tasks_events()
         logger.info("Starting worker process %s", self.name)
         self.lock = threading.Lock()

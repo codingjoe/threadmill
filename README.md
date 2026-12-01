@@ -119,6 +119,42 @@ A hard kill cannot be intercepted, so the lease reaper collects the buffered tas
 You can use `--exit-empty` to exit immediately after all tasks have been processed,
 which might be useful for draining a one-off queue.
 
+#### Logging
+
+By default, workers replace existing log handlers with a single `stdout` handler formatted as single-line JSON. You can pass `--log-format` to use a custom `logging.Formatter` format string instead.
+
+To use your project's Django `LOGGING` configuration (such as custom handlers, filters, `NullHandler`s, or `structlog`) without Threadmill replacing handlers, pass `--use-django-logging`:
+
+```console
+uv run manage.py threadmill worker --use-django-logging
+```
+
+Worker lifecycle messages log under `threadmill.executor` and task lifecycle events log under `django.tasks`. You can also reuse Threadmill's JSON formatter inside Django's `LOGGING` setting:
+
+```python
+# settings.py
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "json": {
+            "()": "threadmill.executor.JsonFormatter",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stdout",
+            "formatter": "json",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "INFO",
+    },
+}
+```
+
 ### Inspector
 
 ![Inspector TUI screenshot](https://github.com/codingjoe/threadmill/raw/main/docs/images/TUI-screenshot.svg)

@@ -1,7 +1,9 @@
 import dataclasses
 import datetime
+import io
 import json
 import logging
+import logging.config
 import multiprocessing
 import queue
 import sys
@@ -12,6 +14,7 @@ import uuid
 from concurrent.futures import Future
 
 import pytest
+from django.conf import settings
 from django.tasks import (
     TaskContext,
     TaskResult,
@@ -21,7 +24,9 @@ from django.tasks import (
 )
 from django.tasks.exceptions import TaskResultDoesNotExist
 from django.tasks.signals import task_finished
+from django.test import override_settings
 from django.utils import timezone
+from django.utils.log import configure_logging as django_configure_logging
 
 from tests.testapp.tasks import (
     boom,
@@ -294,6 +299,46 @@ class TestJsonFormatter:
         payload = json.loads(JsonFormatter().format(record))
         assert "ValueError: boom" in payload["exception"]
 
+    def test_format__works_with_dict_config(self) -> None:
+        """Configure JsonFormatter via Django's dictConfig format."""
+        stream = io.StringIO()
+        logger_name = "tests.test_executor.dict_config"
+        logging.config.dictConfig(
+            {
+                "version": 1,
+                "disable_existing_loggers": False,
+                "formatters": {
+                    "json": {
+                        "()": "threadmill.executor.JsonFormatter",
+                    },
+                },
+                "handlers": {
+                    "memory": {
+                        "class": "logging.StreamHandler",
+                        "stream": stream,
+                        "formatter": "json",
+                    },
+                },
+                "loggers": {
+                    logger_name: {
+                        "handlers": ["memory"],
+                        "level": "INFO",
+                        "propagate": False,
+                    },
+                },
+            }
+        )
+        configured_logger = logging.getLogger(logger_name)
+        try:
+            configured_logger.info("hello from dictConfig")
+        finally:
+            configured_logger.handlers.clear()
+            configured_logger.propagate = True
+        payload = json.loads(stream.getvalue())
+        assert payload["logger"] == logger_name
+        assert payload["message"] == "hello from dictConfig"
+        assert payload["level"] == "INFO"
+
 
 class TestConfigureLogging:
     """Tests for the configure_logging function."""
@@ -344,7 +389,7 @@ class TestFreeThreadingDiagnostic:
         monkeypatch.setattr(sysconfig, "get_config_var", lambda name: 1)
         monkeypatch.setattr(sys, "_is_gil_enabled", lambda: True)
 
-        with caplog.at_level(logging.WARNING, logger="multiprocessing"):
+        with caplog.at_level(logging.WARNING, logger=executor_module.logger.name):
             warn_when_free_threading_is_unavailable()
 
         assert "may re-enable the GIL" in caplog.text
@@ -356,7 +401,7 @@ class TestFreeThreadingDiagnostic:
         monkeypatch.setattr(sysconfig, "get_config_var", lambda name: 1)
         monkeypatch.setattr(sys, "_is_gil_enabled", lambda: False)
 
-        with caplog.at_level(logging.WARNING, logger="multiprocessing"):
+        with caplog.at_level(logging.WARNING, logger=executor_module.logger.name):
             warn_when_free_threading_is_unavailable()
 
         assert "may re-enable the GIL" not in caplog.text
@@ -368,7 +413,7 @@ class TestFreeThreadingDiagnostic:
         monkeypatch.setattr(sysconfig, "get_config_var", lambda name: None)
         monkeypatch.setattr(sys, "_is_gil_enabled", lambda: True)
 
-        with caplog.at_level(logging.WARNING, logger="multiprocessing"):
+        with caplog.at_level(logging.WARNING, logger=executor_module.logger.name):
             warn_when_free_threading_is_unavailable()
 
         assert "may re-enable the GIL" not in caplog.text
@@ -380,7 +425,7 @@ class TestFreeThreadingDiagnostic:
         monkeypatch.setattr(sysconfig, "get_config_var", lambda name: 1)
         monkeypatch.delattr(sys, "_is_gil_enabled", raising=False)
 
-        with caplog.at_level(logging.WARNING, logger="multiprocessing"):
+        with caplog.at_level(logging.WARNING, logger=executor_module.logger.name):
             warn_when_free_threading_is_unavailable()
 
         assert "may re-enable the GIL" in caplog.text
@@ -671,6 +716,94 @@ class TestTaskExecutor:
             is TaskResultStatus.SUCCESSFUL
         )
 
+    def test_run__preserves_logging_when_log_formatter_is_none(self):
+        """Leave root and per-logger handlers untouched when log_formatter is None."""
+        root_logger = logging.getLogger()
+        custom_root_handler = logging.NullHandler()
+        root_logger.handlers = [custom_root_handler]
+        custom_logger = logging.getLogger("tests.test_executor.custom")
+        custom_logger_handler = logging.NullHandler()
+        custom_logger.addHandler(custom_logger_handler)
+        custom_logger.propagate = False
+        try:
+            TaskExecutor(
+                backend=default_task_backend,
+                workers=1,
+                threads=1,
+                queues=("default",),
+                exit_empty=True,
+                log_formatter=None,
+            ).run()
+            assert root_logger.handlers == [custom_root_handler]
+            assert custom_logger.handlers == [custom_logger_handler]
+            assert custom_logger.propagate is False
+        finally:
+            custom_logger.handlers.clear()
+            custom_logger.propagate = True
+
+    def test_run__uses_django_logging_in_spawned_worker(
+        self, tmp_path, monkeypatch, capfd
+    ):
+        """Route worker and task logs through Django's LOGGING in a spawned worker."""
+        settings_module = tmp_path / "custom_logging_settings.py"
+        settings_module.write_text(
+            """\
+import sys
+from tests.testapp.settings import *  # noqa: F403
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "tagged": {"format": "DJANGO %(levelname)s %(name)s %(message)s"},
+    },
+    "handlers": {
+        "stdout": {
+            "class": "logging.StreamHandler",
+            "stream": sys.stdout,
+            "formatter": "tagged",
+        },
+    },
+    "loggers": {
+        "threadmill": {"handlers": ["stdout"], "level": "INFO", "propagate": False},
+        "tests.testapp": {"handlers": ["stdout"], "level": "INFO", "propagate": False},
+    },
+}
+""",
+            encoding="utf-8",
+        )
+        monkeypatch.syspath_prepend(str(tmp_path))
+        monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "custom_logging_settings")
+        enqueued = default_task_backend.enqueue(
+            log_message, args=["hello via django logging"]
+        )
+        original_start_method = multiprocessing.get_start_method()
+        # A forkserver worker inherits the stdout of the long-lived forkserver
+        # instead of the file descriptor this fixture replaces, so its records
+        # would never reach capfd.
+        multiprocessing.set_start_method("spawn", force=True)
+        try:
+            TaskExecutor(
+                backend=default_task_backend,
+                workers=1,
+                threads=1,
+                queues=("default",),
+                exit_empty=True,
+                log_formatter=None,
+            ).run()
+        finally:
+            multiprocessing.set_start_method(original_start_method, force=True)
+
+        captured = capfd.readouterr()
+        assert "DJANGO INFO threadmill.executor Starting worker process" in captured.out
+        assert (
+            "DJANGO INFO tests.testapp.tasks hello via django logging" in captured.out
+        )
+        assert (
+            default_task_backend.get_result(enqueued.id).status
+            is TaskResultStatus.SUCCESSFUL
+        )
+
     def test_run__executes_model_task_in_spawned_worker(self):
         """run() executes a model-accessing task in a spawned worker process."""
         original_start_method = multiprocessing.get_start_method()
@@ -801,7 +934,7 @@ class TestTaskExecutor:
         maintain_thread = threading.Thread(
             target=executor.maintain_worker_pool, daemon=True
         )
-        with caplog.at_level(logging.WARNING, logger="multiprocessing"):
+        with caplog.at_level(logging.WARNING, logger=executor_module.logger.name):
             maintain_thread.start()
             deadline = time.monotonic() + 5
             while (
@@ -1107,6 +1240,65 @@ class TestWorkerProcess:
         run_thread.join(timeout=5)
         assert not run_thread.is_alive()
         assert handler.formatter is worker.log_formatter
+
+    def test_run__preserves_django_logging_when_log_formatter_is_none(self):
+        """Keep Django's LOGGING handlers and logger settings when log_formatter is None."""
+        stream = io.StringIO()
+        silenced_logger = logging.getLogger("tests.test_executor.silenced")
+        custom_logging = {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "formatters": {
+                "tagged": {"format": "DJANGO %(levelname)s %(name)s %(message)s"},
+            },
+            "handlers": {
+                "memory": {
+                    "class": "logging.StreamHandler",
+                    "stream": stream,
+                    "formatter": "tagged",
+                },
+                "null": {
+                    "class": "logging.NullHandler",
+                },
+            },
+            "loggers": {
+                "threadmill": {
+                    "handlers": ["memory"],
+                    "level": "INFO",
+                    "propagate": False,
+                },
+                silenced_logger.name: {
+                    "handlers": ["null"],
+                    "propagate": False,
+                },
+            },
+        }
+        worker = WorkerProcess(
+            thread_count=1,
+            backend_alias="default",
+            queues=("default",),
+            log_formatter=None,
+        )
+        worker.shutdown_requested.set()
+        try:
+            with override_settings(LOGGING=custom_logging):
+                worker.run()
+            assert len(silenced_logger.handlers) == 1
+            assert isinstance(silenced_logger.handlers[0], logging.NullHandler)
+            assert silenced_logger.propagate is False
+            assert handler not in logging.getLogger().handlers
+            assert (
+                f"DJANGO INFO threadmill.executor Starting worker process {worker.name}"
+                in stream.getvalue()
+            )
+        finally:
+            silenced_logger.handlers.clear()
+            silenced_logger.propagate = True
+            threadmill_logger = logging.getLogger("threadmill")
+            threadmill_logger.handlers.clear()
+            threadmill_logger.setLevel(logging.NOTSET)
+            threadmill_logger.propagate = True
+            django_configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
 
     def test_run__exits_when_prefetcher_fails(self, monkeypatch):
         """Exit with SystemExit(1) after the prefetcher recorded a fetch failure."""
