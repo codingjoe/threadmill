@@ -155,6 +155,9 @@ LOGGING = {
 }
 ```
 
+> [!NOTE]
+> Each worker process configures Django logging independently and writes directly to its handlers. When running multiple worker processes, use multiprocess-safe handlers such as `logging.StreamHandler` rather than shared file handlers like `RotatingFileHandler`, and set `"disable_existing_loggers": False` (or configure the `threadmill` logger explicitly) so `threadmill.executor` logs are not disabled when workers start.
+
 ### Inspector
 
 ![Inspector TUI screenshot](https://github.com/codingjoe/threadmill/raw/main/docs/images/TUI-screenshot.svg)
