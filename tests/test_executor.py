@@ -3,7 +3,6 @@ import datetime
 import io
 import json
 import logging
-import logging.config
 import multiprocessing
 import queue
 import sys
@@ -12,6 +11,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import Future
+from logging.handlers import QueueHandler
 
 import pytest
 from django.conf import settings
@@ -23,7 +23,12 @@ from django.tasks import (
     task,
 )
 from django.tasks.exceptions import TaskResultDoesNotExist
-from django.tasks.signals import task_finished
+from django.tasks.signals import (
+    log_task_finished,
+    log_task_started,
+    task_finished,
+    task_started,
+)
 from django.test import override_settings
 from django.utils import timezone
 from django.utils.log import configure_logging as django_configure_logging
@@ -52,13 +57,13 @@ from threadmill.backends.base import (
     ThreadmillTaskResult,
 )
 from threadmill.executor import (
-    JsonFormatter,
+    LogRecordListener,
     TaskExecutor,
     TaskPrefetcher,
     WorkerProcess,
     WorkerThread,
-    configure_logging,
-    handler,
+    disconnect_django_task_logs,
+    send_log_records,
     warn_when_free_threading_is_unavailable,
 )
 
@@ -115,7 +120,6 @@ def _make_worker(
         prefetch_count=prefetch_count,
         backend_alias="default",
         queues=("default",),
-        log_formatter=JsonFormatter(),
         **options,
     )
 
@@ -226,153 +230,110 @@ class StubPoolWorker:
         self.alive = False
 
 
-class TestJsonFormatter:
-    """Tests for the JsonFormatter class."""
+class TestLogRecordListener:
+    """Tests for the LogRecordListener class."""
 
-    def test_format__returns_json_payload(self) -> None:
-        """Return a JSON object with structured record fields."""
+    def test_handle__dispatches_through_the_named_logger(self, caplog) -> None:
+        """Deliver a queued record to the handlers of its logger."""
         record = logging.LogRecord(
-            "multiprocessing",
-            logging.INFO,
+            "tests.test_executor.listener",
+            logging.WARNING,
             __file__,
             1,
-            "Task successful %r",
-            ("abc",),
+            "queued %s",
+            ("record",),
             None,
         )
-        payload = json.loads(JsonFormatter().format(record))
-        assert set(payload) == {
-            "created_at",
-            "level",
-            "logger",
-            "message",
-            "process",
-            "process_name",
-            "thread",
-        }
-        assert payload["message"] == "Task successful 'abc'"
-        assert payload["level"] == "INFO"
-        assert payload["logger"] == "multiprocessing"
-        assert payload["thread"] == "MainThread"
-        assert (
-            datetime.datetime.fromisoformat(payload["created_at"]).utcoffset()
-            == datetime.datetime.fromtimestamp(
-                record.created, tz=timezone.get_current_timezone()
-            ).utcoffset()
+        with caplog.at_level(logging.WARNING):
+            LogRecordListener(queue.Queue()).handle(record)
+
+        assert any(
+            captured.name == "tests.test_executor.listener"
+            and captured.getMessage() == "queued record"
+            for captured in caplog.records
         )
 
-    def test_format__includes_extra_attributes(self) -> None:
-        """Include extra record attributes in the JSON payload."""
-        record = logging.LogRecord(
-            "multiprocessing",
-            logging.INFO,
-            __file__,
-            1,
-            "Task successful %r",
-            ("abc",),
-            None,
-        )
-        record.request_id = "abc"
-        record.duration_ms = 42
-        payload = json.loads(JsonFormatter().format(record))
-        assert payload["request_id"] == "abc"
-        assert payload["duration_ms"] == 42
 
-    def test_format__includes_exception_traceback(self) -> None:
-        """Include the exception traceback when the record carries exc_info."""
+class TestDisconnectDjangoTaskLogs:
+    """Tests for the disconnection of Django's task log receivers."""
 
-        def boom() -> None:
-            raise ValueError("boom")
-
-        try:
-            boom()
-        except ValueError:
-            record = logging.LogRecord(
-                "multiprocessing",
-                logging.ERROR,
-                __file__,
-                1,
-                "Task failed %r",
-                ("abc",),
-                sys.exc_info(),
-            )
-        payload = json.loads(JsonFormatter().format(record))
-        assert "ValueError: boom" in payload["exception"]
-
-    def test_format__works_with_dict_config(self) -> None:
-        """Configure JsonFormatter via Django's dictConfig format."""
-        stream = io.StringIO()
-        logger_name = "tests.test_executor.dict_config"
-        logging.config.dictConfig(
-            {
-                "version": 1,
-                "disable_existing_loggers": False,
-                "formatters": {
-                    "json": {
-                        "()": "threadmill.executor.JsonFormatter",
-                    },
-                },
-                "handlers": {
-                    "memory": {
-                        "class": "logging.StreamHandler",
-                        "stream": stream,
-                        "formatter": "json",
-                    },
-                },
-                "loggers": {
-                    logger_name: {
-                        "handlers": ["memory"],
-                        "level": "INFO",
-                        "propagate": False,
-                    },
-                },
-            }
-        )
-        configured_logger = logging.getLogger(logger_name)
-        try:
-            configured_logger.info("hello from dictConfig")
-        finally:
-            configured_logger.handlers.clear()
-            configured_logger.propagate = True
-        payload = json.loads(stream.getvalue())
-        assert payload["logger"] == logger_name
-        assert payload["message"] == "hello from dictConfig"
-        assert payload["level"] == "INFO"
-
-
-class TestConfigureLogging:
-    """Tests for the configure_logging function."""
+    pytestmark = pytest.mark.django_db(transaction=True)
 
     @pytest.fixture(autouse=True)
-    def restore_log_formatter(self):
-        """Restore the shared log formatter after each test."""
-        formatter = handler.formatter
+    def restore_receivers(self):
+        """Restore Django's task log receivers after each test."""
         yield
-        handler.setFormatter(formatter)
+        task_started.disconnect(log_task_started)
+        task_started.connect(log_task_started)
+        task_finished.disconnect(log_task_finished)
+        task_finished.connect(log_task_finished)
 
-    def test_configure_logging__installs_handler_on_root(self):
-        """Route the records of every logger through the shared handler."""
-        formatter = logging.Formatter("%(levelname)s %(message)s")
+    def test_disconnect_django_task_logs__disconnects_log_receivers(self):
+        """Disconnect Django's task lifecycle log receivers."""
+        task_started.disconnect(log_task_started)
+        task_started.connect(log_task_started)
+        task_finished.disconnect(log_task_finished)
+        task_finished.connect(log_task_finished)
+
+        disconnect_django_task_logs()
+
+        assert task_started.disconnect(log_task_started) is False
+        assert task_finished.disconnect(log_task_finished) is False
+
+    def test_disconnect_django_task_logs__keeps_other_receivers(self):
+        """Keep other receivers connected to the task signals."""
+        received = []
+
+        def receiver(sender, task_result, **kwargs):
+            received.append(task_result)
+
+        task_started.connect(receiver, weak=False)
+        task_result = _task_result(echo, 1)
+        try:
+            disconnect_django_task_logs()
+            task_started.send(TaskExecutor, task_result=task_result)
+        finally:
+            task_started.disconnect(receiver)
+
+        assert received == [task_result]
+
+
+class TestSendLogRecords:
+    """Tests for the send_log_records function."""
+
+    @pytest.fixture(autouse=True)
+    def restore_django_logging(self):
+        """Restore the Django logging configuration after each test."""
+        yield
+        django_configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+
+    def test_send_log_records__routes_every_logger_through_the_queue(self):
+        """Replace foreign logger handlers so every record reaches the queue."""
+        log_queue = queue.Queue()
+        foreign_logger = logging.getLogger("tests.test_executor.foreign")
+        foreign_logger.setLevel(logging.INFO)
+        foreign_logger.addHandler(logging.NullHandler())
+        foreign_logger.propagate = False
         root_logger = logging.getLogger()
-        root_logger.setLevel(logging.ERROR)
-        configure_logging(formatter)
-        assert root_logger.handlers == [handler]
-        assert root_logger.level == logging.ERROR
-        assert handler.formatter is formatter
+        try:
+            send_log_records(log_queue)
+            foreign_logger.info("forwarded")
 
-    def test_configure_logging__replaces_foreign_handlers(self):
-        """Replace handlers of existing loggers so their records reach the root."""
-        task_logger = logging.getLogger("tests.testapp.tasks")
-        task_logger.addHandler(logging.NullHandler())
-        task_logger.propagate = False
-        configure_logging(JsonFormatter())
-        assert task_logger.handlers == []
-        assert task_logger.propagate is True
+            assert foreign_logger.handlers == []
+            assert foreign_logger.propagate is True
+            assert len(root_logger.handlers) == 1
+            assert isinstance(root_logger.handlers[0], QueueHandler)
+            assert root_logger.handlers[0].queue is log_queue
+            assert log_queue.get_nowait().getMessage() == "forwarded"
+        finally:
+            foreign_logger.handlers.clear()
+            foreign_logger.setLevel(logging.NOTSET)
+            foreign_logger.propagate = True
 
-    def test_configure_logging__keeps_placeholder_loggers(self):
+    def test_send_log_records__keeps_placeholder_loggers(self):
         """Ignore placeholder entries in the logger registry."""
         logging.getLogger("tests.test_executor.placeholder.child")
-        configure_logging(JsonFormatter())
+        send_log_records(queue.Queue())
         assert isinstance(
             logging.root.manager.loggerDict["tests.test_executor.placeholder"],
             logging.PlaceHolder,
@@ -617,14 +578,18 @@ class TestTaskExecutor:
         assert executor.get_maximum_tasks_per_child() == 1
 
     def test_create_worker_process__starts_worker(self):
-        """create_worker_process creates and starts a WorkerProcess."""
+        """create_worker_process creates and shares the log queue."""
         executor = TaskExecutor(backend=default_task_backend, queues=("default",))
-        worker = executor.create_worker_process()
-        assert worker.is_alive()
-        assert worker.log_formatter is executor.log_formatter
-        assert executor.prefetch_count == 4
-        assert worker.prefetch_count == executor.prefetch_count
-        worker.shutdown()
+        executor.start_log_listener()
+        try:
+            worker = executor.create_worker_process()
+            assert worker.is_alive()
+            assert worker.log_queue is executor.log_queue
+            assert executor.prefetch_count == 4
+            assert worker.prefetch_count == executor.prefetch_count
+            worker.shutdown()
+        finally:
+            executor.stop_log_listener()
 
     def test_run__processes_enqueued_tasks_end_to_end(self):
         """run() acquires, executes, and acknowledges tasks through to Redis."""
@@ -640,7 +605,6 @@ class TestTaskExecutor:
         run_thread = threading.Thread(target=executor.run, daemon=True)
         run_thread.start()
         time.sleep(2)
-        assert handler.formatter is executor.log_formatter
         executor.shutdown()
         run_thread.join(timeout=5)
         assert not run_thread.is_alive()
@@ -679,14 +643,16 @@ class TestTaskExecutor:
         )
         assert recorded == list(range(count))
 
-    def test_run__routes_task_logs_to_stdout(self, capfd):
-        """Emit task log records as JSON on standard output."""
+    def test_run__routes_worker_task_logs_through_executor_logging(self):
+        """Emit worker log records through the executor's logger handlers."""
         enqueued = default_task_backend.enqueue(log_message, args=["hello from task"])
-        original_start_method = multiprocessing.get_start_method()
-        # A forkserver worker inherits the stdout of the long-lived forkserver
-        # instead of the file descriptor this fixture replaces, so its records
-        # would never reach capfd.
-        multiprocessing.set_start_method("spawn", force=True)
+        stream = io.StringIO()
+        root_logger = logging.getLogger()
+        stream_handler = logging.StreamHandler(stream)
+        stream_handler.setFormatter(
+            logging.Formatter("%(levelname)s %(name)s %(message)s")
+        )
+        root_logger.addHandler(stream_handler)
         try:
             TaskExecutor(
                 backend=default_task_backend,
@@ -696,78 +662,42 @@ class TestTaskExecutor:
                 exit_empty=True,
             ).run()
         finally:
-            multiprocessing.set_start_method(original_start_method, force=True)
+            root_logger.removeHandler(stream_handler)
 
-        captured = capfd.readouterr()
-        assert "hello from task" not in captured.err
-        records = [
-            json.loads(line)
-            for line in captured.out.splitlines()
-            if line.startswith("{")
-        ]
-        assert any(
-            record["logger"] == "tests.testapp.tasks"
-            and record["message"] == "hello from task"
-            and record["level"] == "INFO"
-            for record in records
-        )
+        assert "INFO tests.testapp.tasks hello from task" in stream.getvalue()
         assert (
             default_task_backend.get_result(enqueued.id).status
             is TaskResultStatus.SUCCESSFUL
         )
 
-    def test_run__preserves_logging_when_log_formatter_is_none(self):
-        """Leave root and per-logger handlers untouched when log_formatter is None."""
+    def test_run__keeps_executor_logging_configuration(self):
+        """Leave the loggers of the executor process untouched."""
         root_logger = logging.getLogger()
-        custom_root_handler = logging.NullHandler()
-        root_logger.handlers = [custom_root_handler]
-        custom_logger = logging.getLogger("tests.test_executor.custom")
-        custom_logger_handler = logging.NullHandler()
-        custom_logger.addHandler(custom_logger_handler)
-        custom_logger.propagate = False
-        try:
-            TaskExecutor(
-                backend=default_task_backend,
-                workers=1,
-                threads=1,
-                queues=("default",),
-                exit_empty=True,
-                log_formatter=None,
-            ).run()
-            assert root_logger.handlers == [custom_root_handler]
-            assert custom_logger.handlers == [custom_logger_handler]
-            assert custom_logger.propagate is False
-        finally:
-            custom_logger.handlers.clear()
-            custom_logger.propagate = True
+        handlers = list(root_logger.handlers)
 
-    def test_run__uses_django_logging_in_spawned_worker(
-        self, tmp_path, monkeypatch, capfd
+        TaskExecutor(
+            backend=default_task_backend,
+            workers=1,
+            threads=1,
+            queues=("default",),
+            exit_empty=True,
+        ).run()
+
+        assert root_logger.handlers == handlers
+
+    def test_run__emits_worker_logs_through_executor_handlers(
+        self, tmp_path, monkeypatch
     ):
-        """Route worker and task logs through Django's LOGGING in a spawned worker."""
+        """Deliver worker records to the handlers configured in the executor."""
         settings_module = tmp_path / "custom_logging_settings.py"
         settings_module.write_text(
             """\
-import sys
 from tests.testapp.settings import *  # noqa: F403
 
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "formatters": {
-        "tagged": {"format": "DJANGO %(levelname)s %(name)s %(message)s"},
-    },
-    "handlers": {
-        "stdout": {
-            "class": "logging.StreamHandler",
-            "stream": sys.stdout,
-            "formatter": "tagged",
-        },
-    },
-    "loggers": {
-        "threadmill": {"handlers": ["stdout"], "level": "INFO", "propagate": False},
-        "tests.testapp": {"handlers": ["stdout"], "level": "INFO", "propagate": False},
-    },
+    "root": {"level": "INFO"},
 }
 """,
             encoding="utf-8",
@@ -777,10 +707,16 @@ LOGGING = {
         enqueued = default_task_backend.enqueue(
             log_message, args=["hello via django logging"]
         )
+        stream = io.StringIO()
+        stream_handler = logging.StreamHandler(stream)
+        stream_handler.setFormatter(
+            logging.Formatter("DJANGO %(levelname)s %(name)s %(message)s")
+        )
+        executor_logger = logging.getLogger("threadmill.executor")
+        task_logger = logging.getLogger("tests.testapp.tasks")
+        executor_logger.addHandler(stream_handler)
+        task_logger.addHandler(stream_handler)
         original_start_method = multiprocessing.get_start_method()
-        # A forkserver worker inherits the stdout of the long-lived forkserver
-        # instead of the file descriptor this fixture replaces, so its records
-        # would never reach capfd.
         multiprocessing.set_start_method("spawn", force=True)
         try:
             TaskExecutor(
@@ -789,15 +725,19 @@ LOGGING = {
                 threads=1,
                 queues=("default",),
                 exit_empty=True,
-                log_formatter=None,
             ).run()
         finally:
             multiprocessing.set_start_method(original_start_method, force=True)
+            executor_logger.removeHandler(stream_handler)
+            task_logger.removeHandler(stream_handler)
 
-        captured = capfd.readouterr()
-        assert "DJANGO INFO threadmill.executor Starting worker process" in captured.out
         assert (
-            "DJANGO INFO tests.testapp.tasks hello via django logging" in captured.out
+            "DJANGO INFO threadmill.executor Starting worker process"
+            in stream.getvalue()
+        )
+        assert (
+            "DJANGO INFO tests.testapp.tasks hello via django logging"
+            in stream.getvalue()
         )
         assert (
             default_task_backend.get_result(enqueued.id).status
@@ -1175,6 +1115,21 @@ class TestWorkerProcess:
         yield
         backend.poll_interval, backend.poll_max_interval = saved
 
+    @pytest.fixture(autouse=True)
+    def restore_django_logging(self):
+        """Restore the Django logging configuration after each test."""
+        yield
+        django_configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+
+    @pytest.fixture(autouse=True)
+    def restore_django_task_log_receivers(self):
+        """Restore Django's task log receivers after each test."""
+        yield
+        task_started.disconnect(log_task_started)
+        task_started.connect(log_task_started)
+        task_finished.disconnect(log_task_finished)
+        task_finished.connect(log_task_finished)
+
     def test_run__applies_poll_overrides_to_backend(self):
         """Apply poll overrides to the backend before starting consumer threads."""
         backend = default_task_backend
@@ -1193,6 +1148,45 @@ class TestWorkerProcess:
         assert backend.poll_interval == poll_interval
         assert backend.poll_max_interval == poll_max_interval
         assert backend.get_result(enqueued.id).status is TaskResultStatus.SUCCESSFUL
+
+    def test_run__replaces_django_task_logs(self):
+        """Emit task logs with fields and drop Django's duplicate task logs."""
+        log_queue: queue.Queue[logging.LogRecord] = queue.Queue()
+        enqueued = default_task_backend.enqueue(log_message, args=["hello"])
+        worker = WorkerProcess(
+            thread_count=1,
+            max_tasks=1,
+            backend_alias="default",
+            queues=("default",),
+            log_queue=log_queue,
+        )
+        worker.shutdown_requested.set()
+        custom_logging = {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "loggers": {
+                "threadmill": {"level": "INFO"},
+                "django.tasks": {"level": "INFO"},
+            },
+        }
+        with override_settings(LOGGING=custom_logging):
+            worker.run()
+
+        records = []
+        while not log_queue.empty():
+            records.append(log_queue.get_nowait())
+        task_records = [
+            record
+            for record in records
+            if record.name == "django.tasks" and enqueued.id in record.getMessage()
+        ]
+        assert (
+            sum("state=RUNNING" in record.getMessage() for record in task_records) == 1
+        )
+        assert (
+            sum("state=SUCCESSFUL" in record.getMessage() for record in task_records)
+            == 1
+        )
 
     def test_record_task__increments_count(self):
         """record_task increments task_count."""
@@ -1231,20 +1225,41 @@ class TestWorkerProcess:
         worker.shutdown_requested.set()
         assert worker.shutdown_requested.is_set()
 
-    def test_run__applies_log_formatter_and_stops(self):
-        """run() applies the log formatter and returns when shutdown is requested."""
-        worker = _make_worker()
+    def test_run__sends_log_records_to_the_queue(self):
+        """Forward the log records of a worker to the executor queue."""
+        log_queue: queue.Queue[logging.LogRecord] = queue.Queue()
+        worker = WorkerProcess(
+            thread_count=1,
+            backend_alias="default",
+            queues=("default",),
+            log_queue=log_queue,
+        )
         worker.shutdown_requested.set()
-        run_thread = threading.Thread(target=worker.run)
-        run_thread.start()
-        run_thread.join(timeout=5)
-        assert not run_thread.is_alive()
-        assert handler.formatter is worker.log_formatter
+        custom_logging = {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "loggers": {
+                "threadmill": {"level": "INFO"},
+            },
+        }
+        with override_settings(LOGGING=custom_logging):
+            worker.run()
+            root_handlers = list(logging.getLogger().handlers)
 
-    def test_run__preserves_django_logging_when_log_formatter_is_none(self):
-        """Keep Django's LOGGING handlers and logger settings when log_formatter is None."""
+        records = []
+        while not log_queue.empty():
+            records.append(log_queue.get_nowait())
+        assert any(
+            record.name == "threadmill.executor"
+            and record.getMessage() == f"Starting worker process {worker.name}"
+            for record in records
+        )
+        assert isinstance(root_handlers[0], QueueHandler)
+        assert root_handlers[0].queue is log_queue
+
+    def test_run__keeps_django_logging_without_queue(self):
+        """Log through Django's handlers when no executor queue is configured."""
         stream = io.StringIO()
-        silenced_logger = logging.getLogger("tests.test_executor.silenced")
         custom_logging = {
             "version": 1,
             "disable_existing_loggers": False,
@@ -1257,18 +1272,11 @@ class TestWorkerProcess:
                     "stream": stream,
                     "formatter": "tagged",
                 },
-                "null": {
-                    "class": "logging.NullHandler",
-                },
             },
             "loggers": {
                 "threadmill": {
                     "handlers": ["memory"],
                     "level": "INFO",
-                    "propagate": False,
-                },
-                silenced_logger.name: {
-                    "handlers": ["null"],
                     "propagate": False,
                 },
             },
@@ -1277,28 +1285,19 @@ class TestWorkerProcess:
             thread_count=1,
             backend_alias="default",
             queues=("default",),
-            log_formatter=None,
         )
         worker.shutdown_requested.set()
-        try:
-            with override_settings(LOGGING=custom_logging):
-                worker.run()
-            assert len(silenced_logger.handlers) == 1
-            assert isinstance(silenced_logger.handlers[0], logging.NullHandler)
-            assert silenced_logger.propagate is False
-            assert handler not in logging.getLogger().handlers
-            assert (
-                f"DJANGO INFO threadmill.executor Starting worker process {worker.name}"
-                in stream.getvalue()
-            )
-        finally:
-            silenced_logger.handlers.clear()
-            silenced_logger.propagate = True
-            threadmill_logger = logging.getLogger("threadmill")
-            threadmill_logger.handlers.clear()
-            threadmill_logger.setLevel(logging.NOTSET)
-            threadmill_logger.propagate = True
-            django_configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+        with override_settings(LOGGING=custom_logging):
+            worker.run()
+
+        assert (
+            f"DJANGO INFO threadmill.executor Starting worker process {worker.name}"
+            in stream.getvalue()
+        )
+        assert not any(
+            isinstance(root_handler, QueueHandler)
+            for root_handler in logging.getLogger().handlers
+        )
 
     def test_run__exits_when_prefetcher_fails(self, monkeypatch):
         """Exit with SystemExit(1) after the prefetcher recorded a fetch failure."""
@@ -1310,7 +1309,6 @@ class TestWorkerProcess:
             thread_count=1,
             backend_alias="stub",
             queues=("default",),
-            log_formatter=JsonFormatter(),
         )
 
         with pytest.raises(SystemExit) as exit_info:
@@ -1371,19 +1369,17 @@ class TestWorkerProcess:
         assert task_release.is_set()
         assert backend.get_result(enqueued.id).status is TaskResultStatus.SUCCESSFUL
 
-    def test_run__child_exits_non_zero_on_prefetch_failure(self, capfd):
+    def test_run__child_exits_non_zero_on_prefetch_failure(self):
         """A child whose prefetcher failed exits non-zero and logs the failure."""
+        log_queue = multiprocessing.Queue()
         original_start_method = multiprocessing.get_start_method()
-        # A forkserver worker inherits the stdout of the long-lived forkserver
-        # instead of the file descriptor this fixture replaces, so its records
-        # would never reach capfd.
         multiprocessing.set_start_method("spawn", force=True)
         try:
             worker = WorkerProcess(
                 thread_count=1,
                 backend_alias="stub",
                 queues=("default",),
-                log_formatter=JsonFormatter(),
+                log_queue=log_queue,
             )
 
             worker.start()
@@ -1394,21 +1390,23 @@ class TestWorkerProcess:
             multiprocessing.set_start_method(original_start_method, force=True)
 
         assert worker.exitcode == 1
-        assert "exits after a fetch failure" in capfd.readouterr().out
+        message = log_queue.get(timeout=1).getMessage()
+        assert message.startswith(
+            f"Worker process {worker.name} exits after a fetch failure"
+        )
+        assert "RuntimeError" in message
 
-    def test_run__reports_fetch_failure_once(self, capfd):
+    def test_run__reports_fetch_failure_once(self):
         """Report a child's fetch failure in exactly one traceback."""
+        log_queue = multiprocessing.Queue()
         original_start_method = multiprocessing.get_start_method()
-        # A forkserver worker inherits the stdout of the long-lived forkserver
-        # instead of the file descriptor this fixture replaces, so its records
-        # would never reach capfd.
         multiprocessing.set_start_method("spawn", force=True)
         try:
             worker = WorkerProcess(
                 thread_count=1,
                 backend_alias="stub",
                 queues=("default",),
-                log_formatter=JsonFormatter(),
+                log_queue=log_queue,
             )
 
             worker.start()
@@ -1418,10 +1416,18 @@ class TestWorkerProcess:
         finally:
             multiprocessing.set_start_method(original_start_method, force=True)
 
-        captured = capfd.readouterr()
         assert worker.exitcode == 1
-        output = captured.out + captured.err
-        assert output.count("Traceback (most recent call last):") == 1, output
+        records = []
+        while not log_queue.empty():
+            records.append(log_queue.get(timeout=1))
+        error_records = [
+            record for record in records if record.levelno >= logging.ERROR
+        ]
+        assert len(error_records) == 1
+        assert (
+            error_records[0].getMessage().count("Traceback (most recent call last):")
+            == 1
+        )
 
 
 class TestWorkerThread:
@@ -1491,43 +1497,58 @@ class TestWorkerThread:
         assert result.worker_ids == ["pre-set-worker"]
 
     def test_execute_task_result__logs_info_records(self, caplog):
-        """Log task start and finish records via Django's task signals."""
+        """Log task start and finish records on the Django task logger."""
         caplog.set_level(logging.INFO, logger="django.tasks")
         task_result = _task_result(log_message, "hello")
         WorkerThread(
             worker=_make_worker(), index=0, backend=default_task_backend
         ).execute_task_result(task_result)
 
-        django_task_records = [
-            record for record in caplog.records if record.name == "django.tasks"
-        ]
-        assert any(
-            record.levelname == "INFO" and record.getMessage().endswith("state=RUNNING")
-            for record in django_task_records
+        records = [record for record in caplog.records if record.name == "django.tasks"]
+        start_record = next(
+            record
+            for record in records
+            if "state=RUNNING" in record.getMessage()
+            and "queue=default" in record.getMessage()
         )
-        assert any(
-            record.levelname == "INFO"
-            and record.getMessage().endswith("state=SUCCESSFUL")
-            for record in django_task_records
+        assert task_result.id in start_record.getMessage()
+        assert task_result.task.module_path in start_record.getMessage()
+        assert "backend=default" in start_record.getMessage()
+        assert "attempt=0" in start_record.getMessage()
+
+        finish_record = next(
+            record
+            for record in records
+            if "state=SUCCESSFUL" in record.getMessage()
+            and "queue=default" in record.getMessage()
         )
+        assert task_result.id in finish_record.getMessage()
+        assert task_result.task.module_path in finish_record.getMessage()
+        assert "backend=default" in finish_record.getMessage()
+        assert "attempt=0" in finish_record.getMessage()
+        assert "duration_ms=" in finish_record.getMessage()
 
     def test_execute_task_result__logs_error_record_on_failure(self, caplog):
-        """Log task failure records via Django's task signals."""
+        """Log a failed task record on the Django task logger."""
         caplog.set_level(logging.INFO, logger="django.tasks")
         task_result = _task_result(boom)
         WorkerThread(
             worker=_make_worker(), index=0, backend=default_task_backend
         ).execute_task_result(task_result)
 
-        django_task_records = [
-            record for record in caplog.records if record.name == "django.tasks"
-        ]
-        assert any(
-            record.levelname == "ERROR"
-            and record.getMessage().endswith("state=FAILED")
-            and record.exc_info
-            for record in django_task_records
+        error_record = next(
+            record
+            for record in caplog.records
+            if record.name == "django.tasks"
+            and "state=FAILED" in record.getMessage()
+            and "queue=default" in record.getMessage()
         )
+        assert task_result.id in error_record.getMessage()
+        assert task_result.task.module_path in error_record.getMessage()
+        assert "backend=default" in error_record.getMessage()
+        assert "attempt=0" in error_record.getMessage()
+        assert "duration_ms=" in error_record.getMessage()
+        assert error_record.exc_info
 
     def test_call_task__calls_function_with_args(self):
         """call_task invokes the task function with args and kwargs."""

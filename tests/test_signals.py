@@ -15,7 +15,6 @@ from tests.testapp.tasks import echo
 from threadmill import signals
 from threadmill.backends.base import ThreadmillTaskBackend
 from threadmill.executor import (
-    JsonFormatter,
     TaskExecutor,
     WorkerProcess,
     WorkerThread,
@@ -99,7 +98,6 @@ class TestCloseTaskDatabaseConnection:
                 thread_count=1,
                 backend_alias="default",
                 queues=("default",),
-                log_formatter=JsonFormatter(),
             )
             thread = WorkerThread(worker=worker, index=0, backend=None)
 

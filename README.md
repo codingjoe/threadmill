@@ -121,42 +121,19 @@ which might be useful for draining a one-off queue.
 
 #### Logging
 
-By default, workers replace existing log handlers with a single `stdout` handler formatted as single-line JSON. You can pass `--log-format` to use a custom `logging.Formatter` format string instead.
+Threadmill uses Django's `LOGGING` configuration. Worker processes forward their records to the executor, so the executor output contains all worker logs. Task lifecycle logs use the `django.tasks` logger. Django's duplicate signal logs are disabled in worker processes.
 
-To use your project's Django `LOGGING` configuration (such as custom handlers, filters, `NullHandler`s, or `structlog`) without Threadmill replacing handlers, pass `--use-django-logging`:
+Task lifecycle messages include `id`, `path`, `queue`, `backend`, `attempt`, and `state`. Finish messages also include `duration_ms`.
 
-```console
-uv run manage.py threadmill worker --use-django-logging
-```
+Every record has these standard `LogRecord` fields:
 
-Worker lifecycle messages log under `threadmill.executor` and task lifecycle events log under `django.tasks`. You can also reuse Threadmill's JSON formatter inside Django's `LOGGING` setting:
+| Field         | Meaning                                      |
+| ------------- | -------------------------------------------- |
+| `process`     | Process ID of the worker.                    |
+| `processName` | Process name, for example `WorkerProcess-1`. |
+| `threadName`  | Thread name, for example `host:1234-0`.      |
 
-```python
-# settings.py
-LOGGING = {
-    "version": 1,
-    "disable_existing_loggers": False,
-    "formatters": {
-        "json": {
-            "()": "threadmill.executor.JsonFormatter",
-        },
-    },
-    "handlers": {
-        "console": {
-            "class": "logging.StreamHandler",
-            "stream": "ext://sys.stdout",
-            "formatter": "json",
-        },
-    },
-    "root": {
-        "handlers": ["console"],
-        "level": "INFO",
-    },
-}
-```
-
-> [!NOTE]
-> Each worker process configures Django logging independently and writes directly to its handlers. When running multiple worker processes, use multiprocess-safe handlers such as `logging.StreamHandler` rather than shared file handlers like `RotatingFileHandler`, and set `"disable_existing_loggers": False` (or configure the `threadmill` logger explicitly) so `threadmill.executor` logs are not disabled when workers start.
+Add these fields to your formatter to expose them.
 
 ### Inspector
 

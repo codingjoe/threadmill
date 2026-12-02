@@ -4,9 +4,9 @@ import asyncio
 import contextlib
 import dataclasses
 import datetime
-import json
 import logging
 import multiprocessing
+import multiprocessing.queues
 import queue
 import random
 import socket
@@ -16,14 +16,18 @@ import threading
 import typing
 from concurrent.futures import Future, ThreadPoolExecutor
 from inspect import iscoroutinefunction
+from logging.handlers import QueueHandler, QueueListener
 from queue import Empty, Full
-from traceback import format_exception
 
 import django
-from django.core.serializers.json import DjangoJSONEncoder
 from django.tasks import TaskResult, task_backends
 from django.tasks.base import TaskContext, TaskResultStatus
-from django.tasks.signals import task_finished, task_started
+from django.tasks.signals import (
+    log_task_finished,
+    log_task_started,
+    task_finished,
+    task_started,
+)
 from django.utils import timezone
 from django.utils.json import normalize_json
 
@@ -37,73 +41,34 @@ if typing.TYPE_CHECKING:
     from .backends.base import Broker, ThreadmillTaskBackend, ThreadmillTaskResult
 
 
-class JsonFormatter(logging.Formatter):
-    """Format log records as single-line JSON objects."""
-
-    standard_attributes = frozenset(
-        {
-            "args",
-            "asctime",
-            "created",
-            "exc_info",
-            "exc_text",
-            "filename",
-            "funcName",
-            "levelname",
-            "levelno",
-            "lineno",
-            "message",
-            "module",
-            "msecs",
-            "msg",
-            "name",
-            "pathname",
-            "process",
-            "processName",
-            "relativeCreated",
-            "stack_info",
-            "taskName",
-            "thread",
-            "threadName",
-        }
-    )
-
-    def format(self, record: logging.LogRecord) -> str:
-        payload = {
-            "created_at": datetime.datetime.fromtimestamp(
-                record.created, tz=timezone.get_current_timezone()
-            ),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": record.getMessage(),
-            "process": record.process,
-            "process_name": record.processName,
-            "thread": record.threadName,
-        } | {
-            key: value
-            for key, value in record.__dict__.items()
-            if key not in self.standard_attributes
-        }
-        if record.exc_info:
-            payload["exception"] = "".join(format_exception(*record.exc_info))
-        return json.dumps(payload, cls=DjangoJSONEncoder)
-
-
 logger = logging.getLogger(__name__)
-handler = logging.StreamHandler(sys.stdout)
-handler.setFormatter(JsonFormatter())
+task_logger = logging.getLogger("django.tasks")
 
 
-def configure_logging(formatter: logging.Formatter) -> None:
-    """Route every log record of this process through the threadmill handler."""
-    handler.setFormatter(formatter)
+def disconnect_django_task_logs() -> None:
+    """Disconnect Django's duplicate task lifecycle log receivers."""
+    task_started.disconnect(log_task_started)
+    task_finished.disconnect(log_task_finished)
+
+
+class LogRecordListener(QueueListener):
+    """Deliver queued records through the logger configuration of this process."""
+
+    def handle(self, record: logging.LogRecord) -> None:
+        """Send the record to the logger it was created on."""
+        logging.getLogger(record.name).handle(record)
+
+
+def send_log_records(log_queue: multiprocessing.queues.Queue) -> None:
+    """Send every log record of this process to the executor process."""
+    queue_handler = QueueHandler(log_queue)
     for existing_logger in logging.root.manager.loggerDict.values():
         if isinstance(existing_logger, logging.Logger):
             existing_logger.handlers.clear()
             existing_logger.propagate = True
     root_logger = logging.getLogger()
     root_logger.handlers.clear()
-    root_logger.addHandler(handler)
+    root_logger.addHandler(queue_handler)
 
 
 def warn_when_free_threading_is_unavailable() -> None:
@@ -150,15 +115,32 @@ class TaskExecutor:
     queues: tuple[str]
     broker: Broker | None = dataclasses.field(default=None, init=False)
     exit_empty: bool = False
-    log_formatter: logging.Formatter | None = dataclasses.field(
-        default_factory=JsonFormatter
+    log_queue: multiprocessing.queues.Queue | None = dataclasses.field(
+        default=None, init=False
     )
+    log_listener: LogRecordListener | None = dataclasses.field(default=None, init=False)
 
     def __post_init__(self) -> None:
         """Initialize derived orchestration fields and queues."""
         self.process_count = self.workers or max(multiprocessing.cpu_count() - 1, 1)
         self.thread_count = max(self.threads, 1)
         self.prefetch_count = max(self.prefetch_count or self.thread_count * 4, 1)
+
+    def start_log_listener(self) -> None:
+        """Start delivering worker log records through this process."""
+        self.log_queue = multiprocessing.Queue()
+        self.log_listener = LogRecordListener(self.log_queue)
+        self.log_listener.start()
+
+    def stop_log_listener(self) -> None:
+        """Stop delivering worker log records and release the queue."""
+        if self.log_listener is not None:
+            self.log_listener.stop()
+            self.log_listener = None
+        if self.log_queue is not None:
+            self.log_queue.close()
+            self.log_queue.join_thread()
+            self.log_queue = None
 
     def get_maximum_tasks_per_child(self) -> int | None:
         """Return worker recycling limit based on config and thread count."""
@@ -178,39 +160,41 @@ class TaskExecutor:
             exit_empty=self.exit_empty,
             poll_interval=self.poll_interval,
             poll_max_interval=self.poll_max_interval,
-            log_formatter=self.log_formatter,
+            log_queue=self.log_queue,
         )
         worker.start()
         return worker
 
     def run(self) -> None:
         """Start consuming tasks until shutdown is requested."""
-        if self.log_formatter is not None:
-            configure_logging(self.log_formatter)
-        warn_when_free_threading_is_unavailable()
-        self.worker_processes = [
-            self.create_worker_process() for _ in range(self.process_count)
-        ]
-        self.pool_maintainer = threading.Thread(
-            target=self.maintain_worker_pool, daemon=True
-        )
-        threads = [self.pool_maintainer]
-        if sentry_metrics is not None:
-            threads.extend(
-                threading.Thread(target=target, name=name, daemon=True)
-                for target, name in (
-                    (self.report_worker_metrics, "threadmill-worker-metrics"),
-                    (self.report_queue_metrics, "threadmill-queue-metrics"),
-                )
+        self.start_log_listener()
+        try:
+            warn_when_free_threading_is_unavailable()
+            self.worker_processes = [
+                self.create_worker_process() for _ in range(self.process_count)
+            ]
+            self.pool_maintainer = threading.Thread(
+                target=self.maintain_worker_pool, daemon=True
             )
-        if self.backend.broker_class:
-            self.broker = self.backend.broker_class(self.backend)
-            threads.append(self.broker)
+            threads = [self.pool_maintainer]
+            if sentry_metrics is not None:
+                threads.extend(
+                    threading.Thread(target=target, name=name, daemon=True)
+                    for target, name in (
+                        (self.report_worker_metrics, "threadmill-worker-metrics"),
+                        (self.report_queue_metrics, "threadmill-queue-metrics"),
+                    )
+                )
+            if self.backend.broker_class:
+                self.broker = self.backend.broker_class(self.backend)
+                threads.append(self.broker)
 
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        finally:
+            self.stop_log_listener()
 
     def shutdown(self) -> None:
         """Stop pool maintenance first, then queue consumption and all workers."""
@@ -328,7 +312,7 @@ class WorkerProcess(multiprocessing.Process):
         exit_empty: bool = False,
         poll_interval: datetime.timedelta = datetime.timedelta(seconds=0.01),
         poll_max_interval: datetime.timedelta = datetime.timedelta(seconds=1),
-        log_formatter: logging.Formatter | None = None,
+        log_queue: multiprocessing.queues.Queue | None = None,
     ) -> None:
         """Create process with dedicated thread pool for task execution."""
         self.shutdown_requested = multiprocessing.Event()
@@ -341,7 +325,7 @@ class WorkerProcess(multiprocessing.Process):
         self.exit_empty = exit_empty
         self.poll_interval = poll_interval
         self.poll_max_interval = poll_max_interval
-        self.log_formatter = log_formatter
+        self.log_queue = log_queue
         self.task_count = 0
         self.lock: threading.Lock | None = None
         self.expired: threading.Event | None = None
@@ -349,9 +333,10 @@ class WorkerProcess(multiprocessing.Process):
 
     def run(self) -> None:
         django.setup()
-        if self.log_formatter is not None:
-            configure_logging(self.log_formatter)
+        if self.log_queue is not None:
+            send_log_records(self.log_queue)
         ignore_django_tasks_events()
+        disconnect_django_task_logs()
         logger.info("Starting worker process %s", self.name)
         self.lock = threading.Lock()
         self.expired = threading.Event()
@@ -515,12 +500,21 @@ class WorkerThread(threading.Thread):
             started_at=task_result.started_at or started_at,
             last_attempted_at=started_at,
         )
+        task_logger.info(
+            "Task id=%s path=%s queue=%s backend=%s attempt=%d state=RUNNING",
+            task_result.id,
+            task_result.task.module_path,
+            task_result.task.queue_name,
+            task_result.backend,
+            task_result.attempts,
+        )
         task_started.send(TaskExecutor, task_result=task_result)
 
         try:
             return_value = WorkerThread.call_task(task_result)
-        except Exception as exception:  # noqa: BLE001
+        except Exception as exception:
             self.failure = exception
+            finished_at = timezone.now()
             task_result = dataclasses.replace(
                 task_result,
                 status=TaskResultStatus.FAILED,
@@ -528,17 +522,36 @@ class WorkerThread(threading.Thread):
                     *task_result.errors,
                     self.backend.create_task_error(exception),
                 ],
-                finished_at=timezone.now(),
+                finished_at=finished_at,
+            )
+            task_logger.exception(
+                "Task id=%s path=%s queue=%s backend=%s attempt=%d state=FAILED duration_ms=%.1f",
+                task_result.id,
+                task_result.task.module_path,
+                task_result.task.queue_name,
+                task_result.backend,
+                task_result.attempts,
+                (finished_at - started_at).total_seconds() * 1000,
             )
             task_finished.send(TaskExecutor, task_result=task_result)
         else:
+            finished_at = timezone.now()
             task_result = dataclasses.replace(
                 task_result,
                 status=TaskResultStatus.SUCCESSFUL,
-                finished_at=timezone.now(),
+                finished_at=finished_at,
             )
             object.__setattr__(
                 task_result, "_return_value", normalize_json(return_value)
+            )
+            task_logger.info(
+                "Task id=%s path=%s queue=%s backend=%s attempt=%d state=SUCCESSFUL duration_ms=%.1f",
+                task_result.id,
+                task_result.task.module_path,
+                task_result.task.queue_name,
+                task_result.backend,
+                task_result.attempts,
+                (finished_at - started_at).total_seconds() * 1000,
             )
             task_finished.send(TaskExecutor, task_result=task_result)
 
