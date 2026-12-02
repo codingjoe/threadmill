@@ -22,12 +22,7 @@ from queue import Empty, Full
 import django
 from django.tasks import TaskResult, task_backends
 from django.tasks.base import TaskContext, TaskResultStatus
-from django.tasks.signals import (
-    log_task_finished,
-    log_task_started,
-    task_finished,
-    task_started,
-)
+from django.tasks.signals import task_finished, task_started
 from django.utils import timezone
 from django.utils.json import normalize_json
 
@@ -42,13 +37,6 @@ if typing.TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
-task_logger = logging.getLogger("django.tasks")
-
-
-def disconnect_django_task_logs() -> None:
-    """Disconnect Django's duplicate task lifecycle log receivers."""
-    task_started.disconnect(log_task_started)
-    task_finished.disconnect(log_task_finished)
 
 
 class LogRecordListener(QueueListener):
@@ -336,7 +324,6 @@ class WorkerProcess(multiprocessing.Process):
         if self.log_queue is not None:
             send_log_records(self.log_queue)
         ignore_django_tasks_events()
-        disconnect_django_task_logs()
         logger.info("Starting worker process %s", self.name)
         self.lock = threading.Lock()
         self.expired = threading.Event()
@@ -500,7 +487,7 @@ class WorkerThread(threading.Thread):
             started_at=task_result.started_at or started_at,
             last_attempted_at=started_at,
         )
-        task_logger.info(
+        logger.info(
             "Task id=%s path=%s queue=%s backend=%s attempt=%d state=RUNNING",
             task_result.id,
             task_result.task.module_path,
@@ -524,7 +511,7 @@ class WorkerThread(threading.Thread):
                 ],
                 finished_at=finished_at,
             )
-            task_logger.exception(
+            logger.exception(
                 "Task id=%s path=%s queue=%s backend=%s attempt=%d state=FAILED duration_ms=%.1f",
                 task_result.id,
                 task_result.task.module_path,
@@ -544,7 +531,7 @@ class WorkerThread(threading.Thread):
             object.__setattr__(
                 task_result, "_return_value", normalize_json(return_value)
             )
-            task_logger.info(
+            logger.info(
                 "Task id=%s path=%s queue=%s backend=%s attempt=%d state=SUCCESSFUL duration_ms=%.1f",
                 task_result.id,
                 task_result.task.module_path,

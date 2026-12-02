@@ -23,12 +23,7 @@ from django.tasks import (
     task,
 )
 from django.tasks.exceptions import TaskResultDoesNotExist
-from django.tasks.signals import (
-    log_task_finished,
-    log_task_started,
-    task_finished,
-    task_started,
-)
+from django.tasks.signals import task_finished
 from django.test import override_settings
 from django.utils import timezone
 from django.utils.log import configure_logging as django_configure_logging
@@ -62,7 +57,6 @@ from threadmill.executor import (
     TaskPrefetcher,
     WorkerProcess,
     WorkerThread,
-    disconnect_django_task_logs,
     send_log_records,
     warn_when_free_threading_is_unavailable,
 )
@@ -252,50 +246,6 @@ class TestLogRecordListener:
             and captured.getMessage() == "queued record"
             for captured in caplog.records
         )
-
-
-class TestDisconnectDjangoTaskLogs:
-    """Tests for the disconnection of Django's task log receivers."""
-
-    pytestmark = pytest.mark.django_db(transaction=True)
-
-    @pytest.fixture(autouse=True)
-    def restore_receivers(self):
-        """Restore Django's task log receivers after each test."""
-        yield
-        task_started.disconnect(log_task_started)
-        task_started.connect(log_task_started)
-        task_finished.disconnect(log_task_finished)
-        task_finished.connect(log_task_finished)
-
-    def test_disconnect_django_task_logs__disconnects_log_receivers(self):
-        """Disconnect Django's task lifecycle log receivers."""
-        task_started.disconnect(log_task_started)
-        task_started.connect(log_task_started)
-        task_finished.disconnect(log_task_finished)
-        task_finished.connect(log_task_finished)
-
-        disconnect_django_task_logs()
-
-        assert task_started.disconnect(log_task_started) is False
-        assert task_finished.disconnect(log_task_finished) is False
-
-    def test_disconnect_django_task_logs__keeps_other_receivers(self):
-        """Keep other receivers connected to the task signals."""
-        received = []
-
-        def receiver(sender, task_result, **kwargs):
-            received.append(task_result)
-
-        task_started.connect(receiver, weak=False)
-        task_result = _task_result(echo, 1)
-        try:
-            disconnect_django_task_logs()
-            task_started.send(TaskExecutor, task_result=task_result)
-        finally:
-            task_started.disconnect(receiver)
-
-        assert received == [task_result]
 
 
 class TestSendLogRecords:
@@ -1121,15 +1071,6 @@ class TestWorkerProcess:
         yield
         django_configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
 
-    @pytest.fixture(autouse=True)
-    def restore_django_task_log_receivers(self):
-        """Restore Django's task log receivers after each test."""
-        yield
-        task_started.disconnect(log_task_started)
-        task_started.connect(log_task_started)
-        task_finished.disconnect(log_task_finished)
-        task_finished.connect(log_task_finished)
-
     def test_run__applies_poll_overrides_to_backend(self):
         """Apply poll overrides to the backend before starting consumer threads."""
         backend = default_task_backend
@@ -1149,8 +1090,8 @@ class TestWorkerProcess:
         assert backend.poll_max_interval == poll_max_interval
         assert backend.get_result(enqueued.id).status is TaskResultStatus.SUCCESSFUL
 
-    def test_run__replaces_django_task_logs(self):
-        """Emit task logs with fields and drop Django's duplicate task logs."""
+    def test_run__emits_task_logs_with_task_fields(self):
+        """Emit enriched task logs and keep Django's signal logs."""
         log_queue: queue.Queue[logging.LogRecord] = queue.Queue()
         enqueued = default_task_backend.enqueue(log_message, args=["hello"])
         worker = WorkerProcess(
@@ -1178,7 +1119,8 @@ class TestWorkerProcess:
         task_records = [
             record
             for record in records
-            if record.name == "django.tasks" and enqueued.id in record.getMessage()
+            if record.name == "threadmill.executor"
+            and enqueued.id in record.getMessage()
         ]
         assert (
             sum("state=RUNNING" in record.getMessage() for record in task_records) == 1
@@ -1186,6 +1128,10 @@ class TestWorkerProcess:
         assert (
             sum("state=SUCCESSFUL" in record.getMessage() for record in task_records)
             == 1
+        )
+        assert any(
+            record.name == "django.tasks" and "state=RUNNING" in record.getMessage()
+            for record in records
         )
 
     def test_record_task__increments_count(self):
@@ -1497,14 +1443,18 @@ class TestWorkerThread:
         assert result.worker_ids == ["pre-set-worker"]
 
     def test_execute_task_result__logs_info_records(self, caplog):
-        """Log task start and finish records on the Django task logger."""
-        caplog.set_level(logging.INFO, logger="django.tasks")
+        """Log task start and finish records with task fields."""
+        caplog.set_level(logging.INFO, logger=executor_module.logger.name)
         task_result = _task_result(log_message, "hello")
         WorkerThread(
             worker=_make_worker(), index=0, backend=default_task_backend
         ).execute_task_result(task_result)
 
-        records = [record for record in caplog.records if record.name == "django.tasks"]
+        records = [
+            record
+            for record in caplog.records
+            if record.name == executor_module.logger.name
+        ]
         start_record = next(
             record
             for record in records
@@ -1529,8 +1479,8 @@ class TestWorkerThread:
         assert "duration_ms=" in finish_record.getMessage()
 
     def test_execute_task_result__logs_error_record_on_failure(self, caplog):
-        """Log a failed task record on the Django task logger."""
-        caplog.set_level(logging.INFO, logger="django.tasks")
+        """Log a failed task record with task fields."""
+        caplog.set_level(logging.INFO, logger=executor_module.logger.name)
         task_result = _task_result(boom)
         WorkerThread(
             worker=_make_worker(), index=0, backend=default_task_backend
@@ -1539,7 +1489,7 @@ class TestWorkerThread:
         error_record = next(
             record
             for record in caplog.records
-            if record.name == "django.tasks"
+            if record.name == executor_module.logger.name
             and "state=FAILED" in record.getMessage()
             and "queue=default" in record.getMessage()
         )

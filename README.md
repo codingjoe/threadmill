@@ -121,9 +121,9 @@ which might be useful for draining a one-off queue.
 
 #### Logging
 
-Threadmill uses Django's `LOGGING` configuration. Worker processes forward their records to the executor, so the executor output contains all worker logs. Task lifecycle logs use the `django.tasks` logger. Django's duplicate signal logs are disabled in worker processes.
+Threadmill uses Django's `LOGGING` configuration. Worker processes forward their records to the executor, so the executor output contains all worker logs.
 
-Task lifecycle messages include `id`, `path`, `queue`, `backend`, `attempt`, and `state`. Finish messages also include `duration_ms`.
+Django logs task start and finish events on the `django.tasks` logger. Threadmill adds its own task logs on the `threadmill.executor` logger. These messages include `id`, `path`, `queue`, `backend`, `attempt`, and `state`. Finish messages also include `duration_ms`. If you do not want Django's task logs, set the `django.tasks` logger to `WARNING` in your `LOGGING` configuration.
 
 Every record has these standard `LogRecord` fields:
 
