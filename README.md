@@ -119,6 +119,22 @@ A hard kill cannot be intercepted, so the lease reaper collects the buffered tas
 You can use `--exit-empty` to exit immediately after all tasks have been processed,
 which might be useful for draining a one-off queue.
 
+#### Logging
+
+Threadmill uses Django's `LOGGING` configuration. Worker processes forward their records to the executor, so the executor output contains all worker logs.
+
+Django logs task start and finish events on the `django.tasks` logger. Threadmill adds its own task logs on the `threadmill.executor` logger. These messages include `id`, `path`, `queue`, `backend`, `attempt`, and `state`. Finish messages also include `duration_ms`. If you do not want Django's task logs, set the `django.tasks` logger to `WARNING` in your `LOGGING` configuration.
+
+Every record has these standard `LogRecord` fields:
+
+| Field         | Meaning                                      |
+| ------------- | -------------------------------------------- |
+| `process`     | Process ID of the worker.                    |
+| `processName` | Process name, for example `WorkerProcess-1`. |
+| `threadName`  | Thread name, for example `host:1234-0`.      |
+
+Add these fields to your formatter to expose them.
+
 ### Inspector
 
 ![Inspector TUI screenshot](https://github.com/codingjoe/threadmill/raw/main/docs/images/TUI-screenshot.svg)

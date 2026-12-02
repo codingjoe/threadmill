@@ -126,15 +126,27 @@ RQ_QUEUES = {
     DEFAULT_TASK_QUEUE_NAME: {"URL": REDIS_URL},
 }
 
-# Run workers as quietly as the celery and dramatiq benchmarks. Django's
-# default logging pins django.tasks to INFO, so quiet it explicitly; the
-# test app's task logs stay visible.
+# Write every log record to stderr. The levels stay quiet enough for the
+# benchmarks, and the manual worker demo still shows threadmill and task logs.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "root": {"level": "WARNING"},
+    "formatters": {
+        "plain": {
+            "format": "%(levelname)s %(name)s %(processName)s %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "plain",
+        },
+    },
+    "root": {"handlers": ["console"], "level": "WARNING"},
     "loggers": {
         "django": {"level": "WARNING"},
+        "django.tasks": {"level": "INFO"},
+        "threadmill": {"level": "INFO"},
         "tests.testapp": {"level": "INFO"},
     },
 }

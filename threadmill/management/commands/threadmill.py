@@ -1,5 +1,4 @@
 import datetime
-import logging
 import signal
 import sys
 
@@ -12,7 +11,7 @@ from django.tasks import (
 )
 
 from ...exceptions import MissingExtraError
-from ...executor import JsonFormatter, TaskExecutor
+from ...executor import TaskExecutor
 
 
 def kill_softly(signum, frame):
@@ -122,13 +121,6 @@ class WorkerCommand(ThreadmillCommand):
             action="store_true",
             help="Drain the task queue and exit with 0.",
         )
-        parser.add_argument(
-            "--log-format",
-            help=(
-                "Logging format string for all log records of the worker process,"
-                " e.g. '%%(levelname)s %%(message)s'. Defaults to JSON."
-            ),
-        )
 
     def handle(
         self,
@@ -145,7 +137,6 @@ class WorkerCommand(ThreadmillCommand):
         poll_max_interval,
         sample_interval,
         exit_empty,
-        log_format,
         **options,
     ):
         self.install_signal_handlers()
@@ -154,18 +145,6 @@ class WorkerCommand(ThreadmillCommand):
         if _non_queues := set(queues) - set(backend.queues):
             message = f"Backend does not support all specified queues: {_non_queues!r}"
             raise CommandError(message)
-        try:
-            log_formatter = (
-                JsonFormatter() if log_format is None else logging.Formatter(log_format)
-            )
-            log_formatter.format(
-                logging.LogRecord(
-                    "threadmill", logging.INFO, __file__, 1, "Ready", (), None
-                )
-            )
-        except (TypeError, ValueError) as e:
-            message = f"Invalid log format: {log_format!r}"
-            raise CommandError(message) from e
         if prefetch_count is not None and prefetch_count < 0:
             message = f"Invalid prefetch count: {prefetch_count!r}"
             raise CommandError(message)
@@ -181,7 +160,6 @@ class WorkerCommand(ThreadmillCommand):
             sample_interval=sample_interval,
             exit_empty=exit_empty,
             queues=queues,
-            log_formatter=log_formatter,
         )
         try:
             exe.run()

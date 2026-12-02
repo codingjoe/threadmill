@@ -1,6 +1,5 @@
 import argparse
 import datetime
-import logging
 import re
 import signal
 from unittest.mock import patch
@@ -14,15 +13,7 @@ from tests.testapp.tasks import (
     io_workload,
     memory_workload,
 )
-from threadmill.executor import JsonFormatter, handler
 from threadmill.management.commands import threadmill
-
-
-@pytest.fixture(autouse=True)
-def restore_log_formatter():
-    """Restore the default JSON log formatter after each test."""
-    yield
-    handler.setFormatter(JsonFormatter())
 
 
 class TestKillSoftly:
@@ -49,7 +40,6 @@ class TestCommand:
         assert parsed_arguments.poll_max_interval == datetime.timedelta(seconds=1)
         assert parsed_arguments.sample_interval == datetime.timedelta(seconds=30)
         assert parsed_arguments.prefetch_count is None
-        assert parsed_arguments.log_format is None
 
     def test_add_arguments__parse_poll_intervals_as_timedeltas(self):
         """Parse poll options as timedeltas."""
@@ -67,64 +57,6 @@ class TestCommand:
         threadmill.WorkerCommand().add_arguments(parser)
         parsed_arguments = parser.parse_args(["--prefetch-count", "8"])
         assert parsed_arguments.prefetch_count == 8
-
-    def test_call_command__log_format(self):
-        """Run the worker with the given log format string."""
-        call_command(
-            "threadmill",
-            "worker",
-            verbosity=0,
-            workers=1,
-            exit_empty=True,
-            log_format="%(levelname)s %(message)s",
-        )
-        record = logging.LogRecord(
-            "threadmill", logging.INFO, __file__, 1, "Hello %s", ("world",), None
-        )
-        assert handler.formatter.format(record) == "INFO Hello world"
-
-    @pytest.mark.parametrize("log_format", ["100% done", "%(message)s 100% done", 123])
-    def test_call_command__log_format__raise_command_error(self, log_format):
-        """Raise CommandError for a log format that fails to format a record."""
-        with pytest.raises(
-            CommandError, match=re.escape(f"Invalid log format: {log_format!r}")
-        ):
-            call_command(
-                "threadmill",
-                "worker",
-                verbosity=0,
-                workers=1,
-                exit_empty=True,
-                log_format=log_format,
-            )
-
-    def test_call_command__log_format__defaults_to_json(self):
-        """Default to the JSON log formatter."""
-        handler.setFormatter(logging.Formatter("%(message)s"))
-        call_command(
-            "threadmill",
-            "worker",
-            verbosity=0,
-            workers=1,
-            exit_empty=True,
-        )
-        assert isinstance(handler.formatter, JsonFormatter)
-
-    def test_call_command__log_format__empty_string(self):
-        """Honor an explicitly empty log format string."""
-        handler.setFormatter(JsonFormatter())
-        call_command(
-            "threadmill",
-            "worker",
-            verbosity=0,
-            workers=1,
-            exit_empty=True,
-            log_format="",
-        )
-        record = logging.LogRecord(
-            "threadmill", logging.INFO, __file__, 1, "Hello %s", ("world",), None
-        )
-        assert handler.formatter.format(record) == "Hello world"
 
     def test_call_command__prefetch_count(self):
         """Pass the prefetch count through to the running task executor."""
