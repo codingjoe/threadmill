@@ -1336,11 +1336,18 @@ class TestWorkerProcess:
             multiprocessing.set_start_method(original_start_method, force=True)
 
         assert worker.exitcode == 1
-        message = log_queue.get(timeout=1).getMessage()
-        assert message.startswith(
-            f"Worker process {worker.name} exits after a fetch failure"
+        records = []
+        while not log_queue.empty():
+            records.append(log_queue.get(timeout=1))
+        failure_record = next(
+            record
+            for record in records
+            if record.levelno >= logging.ERROR
+            and record.getMessage().startswith(
+                f"Worker process {worker.name} exits after a fetch failure"
+            )
         )
-        assert "RuntimeError" in message
+        assert "RuntimeError" in failure_record.getMessage()
 
     def test_run__reports_fetch_failure_once(self):
         """Report a child's fetch failure in exactly one traceback."""
