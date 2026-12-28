@@ -83,7 +83,7 @@ Depending on your workload, you can adjust the number of worker processes and th
 - On a regular GIL build, Python runs in one thread at a time. Threads still overlap waiting for IO, but CPU-bound tasks do not speed up. Raising the thread count far above the queue depth can also leave processes idle, because each process prefetches a batch sized by its thread count.
 - On a [free-threaded build](https://peps.python.org/pep-0779/), threads run in parallel, so CPU-bound tasks scale across cores without the cost of extra processes.
 
-A pool on a free-threaded interpreter therefore reaches the same throughput with one process running multiple threads as with multiple processes running one thread each, while using a single Redis connection pool and one copy of your application state:
+A pool on a free-threaded interpreter therefore reaches the same throughput with one multithreaded process as with a process per thread, while using a single Redis connection pool and one copy of your application state:
 
 ```console
 uv run manage.py threadmill worker --workers 1 --threads 8
@@ -91,7 +91,7 @@ uv run manage.py threadmill worker --workers 1 --threads 8
 
 Threads all live in one process, so a crash or a `--max-tasks` recycle takes every thread down at once. One process per core, the default, confines that to a single process. Prefer threads when memory matters more than that isolation, and keep the default when it does not.
 
-A free-threaded interpreter can be slower than a regular one for single-threaded work, so a GIL build stays the preferred choice for IO-bound tasks. Pick the interpreter that fits your workload rather than assuming free threading is an upgrade.
+A free-threaded interpreter can be slower than a regular one for single-threaded work, so use a GIL build for IO-bound tasks. Pick the interpreter that fits your workload rather than assuming free threading is an upgrade.
 
 > [!WARNING]
 > A C extension that does not declare free-threading support re-enables the GIL for the whole process, which silently costs you all thread parallelism. `hiredis` is a common offender: installing `redis[hiredis]` enables it on import. The worker logs a warning when it detects that the GIL was re-enabled.
