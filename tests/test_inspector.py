@@ -513,6 +513,11 @@ class TestInspectorApp:
             await app.query_one("#egress-sparkline").remove()
             app._refresh_sparklines()
 
+    def test_refresh_sparklines_before_mount(self):
+        """A sparkline refresh before mount is a no-op."""
+        app = InspectorApp(backend=default_task_backend, auto_refresh=False)
+        app._refresh_sparklines()
+
     async def test_initial_focus_on_queue_list(self):
         """The app opens with focus on the queue list, not the backend selector."""
         app = InspectorApp(backend=default_task_backend)
