@@ -635,27 +635,29 @@ class InspectorApp(App):
 
     def _refresh_sparklines(self) -> None:
         """Push the latest 60-second rolling series into the ingress/egress sparklines."""
-        if self._task_list is None:
-            return
-        queue_name = self._task_list.queue_name
-        try:
-            ingress = self.query_one("#ingress-sparkline", Sparkline)
-            egress = self.query_one("#egress-sparkline", Sparkline)
-        except NoMatches:
-            return
-        now = time.monotonic()
-        ingress.data = (
-            self.telemetry_buffer.series(
-                queue_name, TelemetryDirection.INGRESS, now=now
-            )
-            if queue_name
-            else [0.0] * 60
-        )
-        egress.data = (
-            self.telemetry_buffer.series(queue_name, TelemetryDirection.EGRESS, now=now)
-            if queue_name
-            else [0.0] * 60
-        )
+        if self._task_list is not None:
+            queue_name = self._task_list.queue_name
+            try:
+                ingress = self.query_one("#ingress-sparkline", Sparkline)
+                egress = self.query_one("#egress-sparkline", Sparkline)
+            except NoMatches:
+                pass
+            else:
+                now = time.monotonic()
+                ingress.data = (
+                    self.telemetry_buffer.series(
+                        queue_name, TelemetryDirection.INGRESS, now=now
+                    )
+                    if queue_name
+                    else [0.0] * 60
+                )
+                egress.data = (
+                    self.telemetry_buffer.series(
+                        queue_name, TelemetryDirection.EGRESS, now=now
+                    )
+                    if queue_name
+                    else [0.0] * 60
+                )
 
     @work(exclusive=True, group="telemetry")
     async def _listen_telemetry(self) -> None:
