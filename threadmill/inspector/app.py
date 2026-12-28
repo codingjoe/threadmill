@@ -20,6 +20,7 @@ from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.css.query import NoMatches
 from textual.reactive import reactive
 from textual.theme import BUILTIN_THEMES
 from textual.widgets import (
@@ -634,9 +635,14 @@ class InspectorApp(App):
 
     def _refresh_sparklines(self) -> None:
         """Push the latest 60-second rolling series into the ingress/egress sparklines."""
+        if self._task_list is None:
+            return
         queue_name = self._task_list.queue_name
-        ingress = self.query_one("#ingress-sparkline", Sparkline)
-        egress = self.query_one("#egress-sparkline", Sparkline)
+        try:
+            ingress = self.query_one("#ingress-sparkline", Sparkline)
+            egress = self.query_one("#egress-sparkline", Sparkline)
+        except NoMatches:
+            return
         now = time.monotonic()
         ingress.data = (
             self.telemetry_buffer.series(
